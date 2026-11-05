@@ -138,8 +138,11 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Commands::CleanCache { subsystem } => {
             cache::clean_cache(subsystem.as_deref())?;
         }
-        Commands::Compact { machine } => {
-            compact::execute_compact(&machine)?;
+        Commands::Compact {
+            machine,
+            staging_dir,
+        } => {
+            compact::execute_compact(&machine, staging_dir.as_deref())?;
         }
         Commands::Ide(args) => {
             ide::run_ide(&args)?;

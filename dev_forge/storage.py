@@ -1,14 +1,15 @@
-"""Smart storage detection and staging tiering by drive speed and available space."""
+"""Smart storage detection, staging tiering and interactive mount waiting."""
 
 import json
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
-from dev_forge.banner import log_info, log_warn
+from dev_forge.banner import log_err, log_info, log_ok, log_warn
 
 # Mount points ignored for staging virtual disks
 SYSTEM_MOUNTS = {
@@ -58,6 +59,50 @@ def get_drive_speed_tier(transport: str, is_rotational: bool, path_str: str) -> 
     return 30  # Internal SATA/SAS HDD
 
 
+def is_user_writable(dir_path: Path) -> bool:
+    """Check if the current user can create files/directories inside dir_path."""
+    try:
+        if not dir_path.exists():
+            # Check parent writability
+            return is_user_writable(dir_path.parent)
+        test_file = dir_path / ".dev-forge-write-test"
+        test_file.touch(exist_ok=True)
+        test_file.unlink(missing_ok=True)
+        return True
+    except Exception:
+        return False
+
+
+def purge_local_caches_for_emergency_space() -> int:
+    """Purge downloaded boxes and compiler caches to reclaim local disk space.
+
+    Returns the total number of bytes freed.
+    """
+    total_freed = 0
+    home_dir = Path.home()
+    forge_boxes = home_dir / ".dev-forge" / "boxes"
+    forge_cache = home_dir / ".dev-forge" / "cache"
+
+    for target in [forge_boxes, forge_cache]:
+        if target.is_dir():
+            try:
+                for entry in target.iterdir():
+                    if entry.is_file():
+                        total_freed += entry.stat().st_size
+                        entry.unlink(missing_ok=True)
+                    elif entry.is_dir():
+                        for sub in entry.rglob("*"):
+                            if sub.is_file():
+                                total_freed += sub.stat().st_size
+                        shutil.rmtree(entry, ignore_errors=True)
+            except Exception:
+                pass
+
+    if total_freed > 0:
+        log_ok(f"Purga preventiva de auxilio completada: liberados {total_freed / (1024**3):.2f} GB en ~/.dev-forge")
+    return total_freed
+
+
 def inspect_linux_storage() -> List[StorageCandidate]:
     """Inspect all mounted filesystems on Linux using lsblk JSON output."""
     candidates: List[StorageCandidate] = []
@@ -85,9 +130,9 @@ def inspect_linux_storage() -> List[StorageCandidate]:
                 str(m_path) == sys_m or str(m_path).startswith(f"{sys_m}/")
                 for sys_m in SYSTEM_MOUNTS
             )
-            if not is_sys and m_path.is_dir():
+            # Must not be a system root and must be writable
+            if not is_sys and m_path.is_dir() and is_user_writable(m_path):
                 try:
-                    # Double-check real available space via os.statvfs
                     st = os.statvfs(mount)
                     real_avail = st.f_bavail * st.f_frsize
                     tier = get_drive_speed_tier(tran, rota, path_name)
@@ -109,6 +154,25 @@ def inspect_linux_storage() -> List[StorageCandidate]:
     for dev in data.get("blockdevices", []):
         process_node(dev)
 
+    # Always ensure user home is evaluated if writable
+    user_home = Path.home()
+    if is_user_writable(user_home):
+        try:
+            st = os.statvfs(user_home)
+            avail = st.f_bavail * st.f_frsize
+            if not any(c.mount_point == user_home for c in candidates):
+                candidates.append(
+                    StorageCandidate(
+                        mount_point=user_home,
+                        available_bytes=avail,
+                        is_rotational=False,
+                        transport="nvme" if "nvme" in str(user_home) else "internal",
+                        speed_tier=80,
+                    )
+                )
+        except Exception:
+            pass
+
     return candidates
 
 
@@ -116,7 +180,6 @@ def inspect_generic_storage() -> List[StorageCandidate]:
     """Inspect mounted volumes on Windows/macOS or when lsblk is unavailable."""
     candidates: List[StorageCandidate] = []
 
-    # Check common fallback locations
     check_paths: List[Path] = [Path.home()]
     if os.name == "nt":
         import string
@@ -125,13 +188,15 @@ def inspect_generic_storage() -> List[StorageCandidate]:
             if drive_root.is_dir():
                 check_paths.append(drive_root)
     else:
-        for p in [Path("/mnt/data"), Path("/Volumes"), Path("/tmp")]:
+        for p in [Path("/mnt/data"), Path("/Volumes"), Path("/media")]:
             if p.is_dir():
                 check_paths.append(p)
 
     seen_mounts = set()
     for p in check_paths:
         try:
+            if not is_user_writable(p):
+                continue
             total, used, free = shutil.disk_usage(p)
             resolved = p.resolve()
             if resolved in seen_mounts:
@@ -161,55 +226,106 @@ def get_all_storage_candidates() -> List[StorageCandidate]:
     return inspect_generic_storage()
 
 
-def select_fastest_staging_dir(required_bytes: int, preferred_dir: Path) -> Path:
+def select_fastest_staging_dir(
+    required_bytes: int,
+    preferred_dir: Path,
+    explicit_staging: Optional[Path] = None,
+) -> Path:
     """Select the fastest storage directory that has sufficient capacity (required_bytes * 1.1).
 
-    Priority:
-    1. preferred_dir if it already has sufficient space.
-    2. Candidate with highest speed_tier (NVMe > SSD > MMC > HDD).
-    3. Largest available space as tiebreaker.
+    If explicit_staging is provided or FORGE_STAGING_DIR is set, validates and uses it.
+    If no volume has enough space, runs emergency cache purge.
+    If still insufficient, prompts the user interactively in terminal to connect/mount an external drive.
     """
     safety_margin = int(required_bytes * 1.1)
 
+    # 0. Check explicit staging path (argument or env var)
+    staging_env = os.environ.get("FORGE_STAGING_DIR")
+    target_explicit = explicit_staging or (Path(staging_env) if staging_env else None)
+
+    if target_explicit:
+        if is_user_writable(target_explicit):
+            try:
+                _, _, free = shutil.disk_usage(target_explicit)
+                if free >= safety_margin:
+                    staged_path = target_explicit / ".dev-forge-staging"
+                    staged_path.mkdir(parents=True, exist_ok=True)
+                    log_info(f"Utilizando directorio de staging explícito: {staged_path}")
+                    return staged_path
+                else:
+                    log_warn(
+                        f"El directorio explícito ({target_explicit}) solo tiene {free / (1024**3):.2f} GB "
+                        f"(requeridos: {safety_margin / (1024**3):.2f} GB)."
+                    )
+            except Exception as e:
+                log_warn(f"Error verificando ruta explícita: {e}")
+        else:
+            log_warn(f"Sin permisos de escritura en la ruta explícita: {target_explicit}")
+
     # 1. Check preferred directory first
-    try:
-        _, _, free = shutil.disk_usage(preferred_dir)
-        if free >= safety_margin:
-            return preferred_dir
-    except Exception:
-        pass
+    if is_user_writable(preferred_dir):
+        try:
+            _, _, free = shutil.disk_usage(preferred_dir)
+            if free >= safety_margin:
+                return preferred_dir
+        except Exception:
+            pass
 
     log_warn(
         f"El directorio preferido ({preferred_dir}) no dispone de espacio suficiente "
-        f"(requerido: {safety_margin / (1024**3):.2f} GB). Buscando unidad más rápida con capacidad..."
+        f"(requerido: {safety_margin / (1024**3):.2f} GB). Evaluando unidades del host..."
     )
 
-    candidates = get_all_storage_candidates()
-    valid_candidates = [c for c in candidates if c.available_bytes >= safety_margin]
+    # Loop to allow interactive connection/mounting of an external drive
+    first_attempt = True
+    while True:
+        candidates = get_all_storage_candidates()
+        valid_candidates = [c for c in candidates if c.available_bytes >= safety_margin]
 
-    if not valid_candidates:
-        # Fallback to candidate with maximum available space even if below safety margin
-        if candidates:
-            best_by_space = max(candidates, key=lambda c: c.available_bytes)
-            staging_path = best_by_space.mount_point / ".dev-forge-staging"
-            staging_path.mkdir(parents=True, exist_ok=True)
-            return staging_path
-        return preferred_dir
+        if valid_candidates:
+            # Sort descending by speed_tier first, then available_bytes
+            valid_candidates.sort(key=lambda c: (c.speed_tier, c.available_bytes), reverse=True)
+            best = valid_candidates[0]
 
-    # Sort descending by speed_tier first, then available_bytes
-    valid_candidates.sort(key=lambda c: (c.speed_tier, c.available_bytes), reverse=True)
-    best = valid_candidates[0]
+            log_info(
+                f"Unidad óptima seleccionada: {best.mount_point} "
+                f"[Tipo: {best.transport or 'disco'}, Tier: {best.speed_tier}, "
+                f"Libre: {best.available_bytes / (1024**3):.2f} GB]"
+            )
 
-    log_info(
-        f"Unidad óptima seleccionada: {best.mount_point} "
-        f"[Tipo: {best.transport or 'disco'}, Tier: {best.speed_tier}, "
-        f"Libre: {best.available_bytes / (1024**3):.2f} GB]"
-    )
+            staging_path = best.mount_point / ".dev-forge-staging"
+            try:
+                staging_path.mkdir(parents=True, exist_ok=True)
+                return staging_path
+            except Exception:
+                return best.mount_point
 
-    staging_path = best.mount_point / ".dev-forge-staging"
-    try:
-        staging_path.mkdir(parents=True, exist_ok=True)
-        return staging_path
-    except Exception:
-        # If cannot create hidden staging folder, use mount point directly
-        return best.mount_point
+        # If not enough space on first attempt, run emergency cache purge
+        if first_attempt:
+            first_attempt = False
+            log_warn("Espacio insuficiente en todas las unidades. Intentando purga preventiva de cachés locales...")
+            freed = purge_local_caches_for_emergency_space()
+            if freed > 0:
+                continue
+
+        # Interactive prompt for external drive
+        req_gb = safety_margin / (1024**3)
+        print("\n" + "=" * 64)
+        log_warn(f"ESPACIO INSUFICIENTE: Se requieren al menos {req_gb:.2f} GB libres contiguos.")
+        print(f"  - Disco preferido: {preferred_dir}")
+        print("  - Por favor, conecta o monta un disco externo (HDD USB, SSD externo o partición con espacio).")
+        print("  - Una vez montado con permisos de escritura, pulsa [ENTER] para reescanear.")
+        print("  - (O escribe 'q' y pulsa ENTER para cancelar la operación de compactación).")
+        print("=" * 64)
+
+        try:
+            user_input = input(">> Presiona [ENTER] tras conectar/montar el disco (o 'q' para salir): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            log_err("Operación cancelada por el usuario.")
+            sys.exit(1)
+
+        if user_input.lower() == "q":
+            log_err("Operación cancelada por el usuario al no haber disco disponible.")
+            sys.exit(1)
+
+        log_info("Reescaneando almacenamiento del sistema...")

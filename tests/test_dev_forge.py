@@ -280,10 +280,27 @@ class TestDevForge(unittest.TestCase):
         # Specific target aliases
         args_win = parser.parse_args(["compact", "windows"])
         self.assertEqual(args_win.machine, "windows")
+        self.assertIsNone(args_win.staging_dir)
         self.assertEqual(normalize_machine_name("windows"), "forge-windows")
         self.assertEqual(normalize_machine_name("linux"), "forge-linux")
         self.assertEqual(normalize_machine_name("runner"), "forge-runner")
         self.assertIsNone(normalize_machine_name("unknown-vm"))
+
+        # Explicit staging-dir
+        args_staging = parser.parse_args(["compact", "linux", "--staging-dir", "/tmp/staging"])
+        self.assertEqual(args_staging.staging_dir, Path("/tmp/staging"))
+
+    def test_storage_writability_and_purge(self):
+        from dev_forge.storage import is_user_writable, purge_local_caches_for_emergency_space
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            self.assertTrue(is_user_writable(tmp_path))
+            self.assertFalse(is_user_writable(Path("/root/forbidden-test-dir-12345")))
+
+        # Purge shouldn't crash
+        freed = purge_local_caches_for_emergency_space()
+        self.assertGreaterEqual(freed, 0)
 
     def test_storage_speed_tiering(self):
         from dev_forge.storage import get_drive_speed_tier

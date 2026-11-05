@@ -120,7 +120,7 @@ def clean_guest_storage(machine: str) -> bool:
         return False
 
 
-def convert_vmdk_to_vdi(vbox_name: str, vmdk_path: Path) -> Optional[Path]:
+def convert_vmdk_to_vdi(vbox_name: str, vmdk_path: Path, explicit_staging: Optional[Path] = None) -> Optional[Path]:
     """Convert an existing VMDK disk to VDI, reattach it to the VM, and close old VMDK.
 
     Uses smart storage tiering to stage the clone on the fastest storage device with
@@ -135,7 +135,7 @@ def convert_vmdk_to_vdi(vbox_name: str, vmdk_path: Path) -> Optional[Path]:
     orig_parent = vmdk_path.parent
 
     # Select optimal staging directory based on drive speed and available space
-    staging_dir = select_fastest_staging_dir(vmdk_size, orig_parent)
+    staging_dir = select_fastest_staging_dir(vmdk_size, orig_parent, explicit_staging=explicit_staging)
     staged_vdi_path = staging_dir / f"{vmdk_path.stem}.vdi"
     if staged_vdi_path.exists():
         staged_vdi_path = staging_dir / f"{vmdk_path.stem}-converted.vdi"
@@ -251,7 +251,7 @@ def compact_vdi_disk(vdi_path: Path) -> Tuple[bool, int, int]:
     return True, size_before, size_after
 
 
-def compact_single_machine(machine: str) -> bool:
+def compact_single_machine(machine: str, staging_dir: Optional[Path] = None) -> bool:
     """Execute complete end-to-end compaction workflow for a single VM."""
     vbox_name = VBOX_NAME_MAP.get(machine)
     if not vbox_name:
@@ -265,8 +265,8 @@ def compact_single_machine(machine: str) -> bool:
 
     state, disk_path = get_vm_state_and_disk(vbox_name)
     if not disk_path or not disk_path.exists():
-        log_err(f"[{machine}] No se pudo localizar el disco virtual en VirtualBox ({vbox_name}). ¿Está creada la VM?")
-        return False
+        log_info(f"[{machine}] Máquina virtual no creada o sin disco asignado en VirtualBox ({vbox_name}); se omite.")
+        return True
 
     was_running = (state == "running")
     log_info(f"[{machine}] Estado inicial detectado: {state or 'desconocido'}")
@@ -293,7 +293,7 @@ def compact_single_machine(machine: str) -> bool:
     current_disk = disk_path
     if current_disk.suffix.lower() == ".vmdk":
         log_warn(f"[{machine}] El disco está en formato VMDK (no compactable directamente). Iniciando conversión a VDI...")
-        new_vdi = convert_vmdk_to_vdi(vbox_name, current_disk)
+        new_vdi = convert_vmdk_to_vdi(vbox_name, current_disk, explicit_staging=staging_dir)
         if not new_vdi:
             log_err(f"[{machine}] Error durante la conversión VMDK -> VDI.")
             return False
@@ -320,7 +320,7 @@ def compact_single_machine(machine: str) -> bool:
     return ok
 
 
-def run_compact(target: str = "all") -> None:
+def run_compact(target: str = "all", staging_dir: Optional[Path] = None) -> None:
     """Entry point for dev-forge compact subcommand."""
     clean_target = target.strip().lower()
     if clean_target in ("all", "todas"):
@@ -336,7 +336,7 @@ def run_compact(target: str = "all") -> None:
     success_count = 0
     for vm in targets:
         print("=" * 64)
-        if compact_single_machine(vm):
+        if compact_single_machine(vm, staging_dir=staging_dir):
             success_count += 1
         print("=" * 64)
 

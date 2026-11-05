@@ -197,6 +197,12 @@ def create_parser() -> argparse.ArgumentParser:
         choices=["forge-linux", "forge-windows", "forge-runner", "all", "linux", "windows", "runner"],
         help="Target VM to compact (default: all)",
     )
+    compact_parser.add_argument(
+        "--staging-dir",
+        type=Path,
+        default=None,
+        help="Explicit scratch/staging directory for VMDK-to-VDI conversion when host disks are low on space",
+    )
 
     # 11. completions
     comp_parser = subparsers.add_parser("completions", help="Generate shell completions")
@@ -297,7 +303,7 @@ def main(argv=None) -> None:
         clean_cache(args.subsystem)
     elif args.subcommand == "compact":
         from dev_forge.compact import run_compact
-        run_compact(args.machine)
+        run_compact(args.machine, staging_dir=getattr(args, "staging_dir", None))
     elif args.subcommand == "completions":
         print(f"# Completions for {args.shell} are automatically supported via dev-forge")
     elif args.subcommand == "install-bin":

@@ -116,13 +116,17 @@ fn clean_guest_storage(machine: &str) -> bool {
     }
 }
 
-fn convert_vmdk_to_vdi(vbox_name: &str, vmdk_path: &Path) -> Result<PathBuf> {
+fn convert_vmdk_to_vdi(
+    vbox_name: &str,
+    vmdk_path: &Path,
+    explicit_staging: Option<&Path>,
+) -> Result<PathBuf> {
     let vbox_cmd = get_vboxmanage_cmd().context("VBoxManage no está disponible")?;
     let orig_parent = vmdk_path.parent().unwrap_or_else(|| Path::new("."));
     let vmdk_size = std::fs::metadata(vmdk_path).map(|m| m.len()).unwrap_or(0);
 
     // Seleccionar unidad óptima por velocidad y capacidad
-    let staging_dir = select_fastest_staging_dir(vmdk_size, orig_parent)?;
+    let staging_dir = select_fastest_staging_dir(vmdk_size, orig_parent, explicit_staging)?;
     let mut staged_vdi = staging_dir.join(format!(
         "{}.vdi",
         vmdk_path.file_stem().unwrap_or_default().to_string_lossy()
@@ -288,18 +292,18 @@ fn compact_vdi_disk(vdi_path: &Path) -> Result<(u64, u64)> {
     Ok((size_before, size_after))
 }
 
-pub fn compact_single_machine(machine: &str) -> Result<()> {
+pub fn compact_single_machine(machine: &str, staging_dir: Option<&Path>) -> Result<()> {
     let vbox_name = get_vbox_name(machine).context("Nombre de máquina desconocido")?;
     let (state, disk_path) = query_vm_state_and_disk(vbox_name);
 
     let disk_path = match disk_path {
         Some(p) if p.exists() => p,
         _ => {
-            bail!(
-                "[{}] No se localizó el disco virtual en VirtualBox ({})",
-                machine,
-                vbox_name
-            );
+            log_info(&format!(
+                "[{}] Máquina virtual no creada o sin disco asignado en VirtualBox ({}); se omite.",
+                machine, vbox_name
+            ));
+            return Ok(());
         }
     };
 
@@ -350,7 +354,7 @@ pub fn compact_single_machine(machine: &str) -> Result<()> {
             "[{}] Disco en formato VMDK (no compactable directamente). Migrando a VDI...",
             machine
         ));
-        convert_vmdk_to_vdi(vbox_name, &disk_path)?
+        convert_vmdk_to_vdi(vbox_name, &disk_path, staging_dir)?
     } else {
         disk_path
     };
@@ -384,7 +388,7 @@ pub fn compact_single_machine(machine: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn execute_compact(target: &str) -> Result<()> {
+pub fn execute_compact(target: &str, staging_dir: Option<&Path>) -> Result<()> {
     let clean = target.trim().to_lowercase();
     let targets: Vec<&'static str> = if clean == "all" || clean == "todas" {
         vec!["forge-linux", "forge-windows", "forge-runner"]
@@ -405,7 +409,7 @@ pub fn execute_compact(target: &str) -> Result<()> {
     let mut success_count = 0;
     for vm in &targets {
         println!("{}", "=".repeat(64));
-        match compact_single_machine(vm) {
+        match compact_single_machine(vm, staging_dir) {
             Ok(_) => success_count += 1,
             Err(e) => log_err(&format!("[{}] Error durante la compactación: {:#}", vm, e)),
         }

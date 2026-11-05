@@ -85,6 +85,10 @@ pub enum Commands {
         /// Specific VM to compact (forge-linux | forge-windows | forge-runner | all)
         #[arg(default_value = "all")]
         machine: String,
+
+        /// Explicit scratch/staging directory for VMDK-to-VDI conversion when host disks are low on space
+        #[arg(long, env = "FORGE_STAGING_DIR")]
+        staging_dir: Option<PathBuf>,
     },
 
     /// Open VS Code Remote-SSH session inside VM with development profile
@@ -490,5 +494,39 @@ mod tests {
 
         assert_eq!(BuildProfile::Release.to_string(), "release");
         assert_eq!(BuildProfile::Test.to_string(), "test");
+    }
+
+    #[test]
+    fn test_parse_compact_args() {
+        let cli_default = Cli::try_parse_from(["dev-forge", "compact"]).unwrap();
+        if let Commands::Compact {
+            machine,
+            staging_dir,
+        } = cli_default.command
+        {
+            assert_eq!(machine, "all");
+            assert!(staging_dir.is_none());
+        } else {
+            panic!("Expected Commands::Compact");
+        }
+
+        let cli_explicit = Cli::try_parse_from([
+            "dev-forge",
+            "compact",
+            "forge-linux",
+            "--staging-dir",
+            "/tmp/custom-stage",
+        ])
+        .unwrap();
+        if let Commands::Compact {
+            machine,
+            staging_dir,
+        } = cli_explicit.command
+        {
+            assert_eq!(machine, "forge-linux");
+            assert_eq!(staging_dir, Some(PathBuf::from("/tmp/custom-stage")));
+        } else {
+            panic!("Expected Commands::Compact");
+        }
     }
 }
