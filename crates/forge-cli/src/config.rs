@@ -389,11 +389,12 @@ pub fn install_local_bin() -> Result<PathBuf> {
         let cmd_script = "@echo off\r\n\"%~dp0dev-forge.exe\" %*\r\n";
         let _ = std::fs::write(&cmd_path, cmd_script);
 
-        // Registro permanente en el PATH de usuario
+        // Registro permanente en el PATH de usuario y alias en PROFILE
         let dir_str = local_bin.to_string_lossy().to_string();
+        let exe_str = target_exe.to_string_lossy().to_string();
         let ps_code = format!(
-            "$dir='{}'; $p=[Environment]::GetEnvironmentVariable('Path', 'User'); if (-not ($p -split ';' -contains $dir)) {{ [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';' + $dir), 'User') }}",
-            dir_str
+            "$dir='{}'; $p=[Environment]::GetEnvironmentVariable('Path', 'User'); if (-not ($p -split ';' -contains $dir)) {{ [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';' + $dir), 'User') }}; if ($PROFILE) {{ try {{ $pDir=Split-Path -Parent $PROFILE; if (-not (Test-Path $pDir)) {{ New-Item -ItemType Directory -Path $pDir -Force | Out-Null }}; $content = if (Test-Path $PROFILE) {{ Get-Content $PROFILE -Raw }} else {{ '' }}; if ($content -notmatch 'Set-Alias\\s+-Name\\s+dev-forge') {{ Add-Content -Path $PROFILE -Value \"`nSet-Alias -Name dev-forge -Value '{}' -Scope Global -ErrorAction SilentlyContinue\" -Encoding UTF8 }} }} catch {{}} }}",
+            dir_str, exe_str
         );
         let _ = std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &ps_code])

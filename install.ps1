@@ -1,4 +1,4 @@
-﻿﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 # =============================================================================
@@ -101,6 +101,24 @@ if ($PathEntries -notcontains $InstallDir) {
     [Environment]::SetEnvironmentVariable("Path", $NewUserPath, "User")
     $env:Path += ";$InstallDir"
     Log-Ok "PATH de usuario actualizado en el Registro de Windows."
+}
+
+# 5b. Configurar alias opcional en el $PROFILE de PowerShell para disponibilidad inmediata en sesión
+if ($PROFILE) {
+    try {
+        $ProfileDir = Split-Path -Parent $PROFILE
+        if (-not (Test-Path $ProfileDir)) {
+            New-Item -ItemType Directory -Path $ProfileDir -Force | Out-Null
+        }
+        $AliasLine = "Set-Alias -Name dev-forge -Value '$TargetExe' -Scope Global -ErrorAction SilentlyContinue"
+        $CurrentProfileContent = if (Test-Path $PROFILE) { Get-Content $PROFILE -Raw } else { "" }
+        if ($CurrentProfileContent -notmatch "Set-Alias\s+-Name\s+dev-forge") {
+            Add-Content -Path $PROFILE -Value "`n# dev-forge universal CLI alias`n$AliasLine" -Encoding UTF8
+            Log-Ok "Alias global 'dev-forge' registrado en `$PROFILE ($PROFILE)"
+        }
+    } catch {
+        # Silencioso si no se puede escribir el perfil
+    }
 }
 
 # 6. Comprobación de prerrequisitos de virtualización en el host (VirtualBox y Vagrant)

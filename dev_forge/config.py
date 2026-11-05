@@ -204,10 +204,14 @@ def install_local_bin() -> Path:
         cmd_path.write_text("@echo off\r\n\"%~dp0dev-forge.exe\" %*\r\n", encoding="utf-8")
 
         dir_str = str(local_bin)
+        exe_str = str(target_exe)
         ps_code = (
             f"$dir='{dir_str}'; $p=[Environment]::GetEnvironmentVariable('Path', 'User'); "
             "if (-not ($p -split ';' -contains $dir)) { "
-            "[Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';' + $dir), 'User') }"
+            "[Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';' + $dir), 'User') }; "
+            "if ($PROFILE) { try { $pDir=Split-Path -Parent $PROFILE; if (-not (Test-Path $pDir)) { New-Item -ItemType Directory -Path $pDir -Force | Out-Null }; "
+            "$content = if (Test-Path $PROFILE) { Get-Content $PROFILE -Raw } else { '' }; "
+            f"if ($content -notmatch 'Set-Alias\\s+-Name\\s+dev-forge') {{ Add-Content -Path $PROFILE -Value \"`nSet-Alias -Name dev-forge -Value '{exe_str}' -Scope Global -ErrorAction SilentlyContinue\" -Encoding UTF8 }} }} catch {{}} }}"
         )
         try:
             subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_code], capture_output=True)

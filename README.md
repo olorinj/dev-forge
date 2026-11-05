@@ -8,11 +8,11 @@
 
 ## De la chispa al fuego: el día en que la forja cobró vida propia
 
-En un mundo de desarrollo cada vez más hiperconectado, donde casi cualquier compilación depende de cadenas de suministro remotas y servidores en la nube que devoran telemetría, siempre he defendido el valor del software artesanal: la soberanía de compilar en local, cara a cara con el silicio.
+En un mundo de desarrollo cada vez más hiperconectado, donde casi cualquier compilación depende de cadenas de suministro remotas y servidores en la nube que devoran telemetría, en algunos casots también costes, siempre he defendido el valor del software artesanal: la soberanía de compilar en local, cara a cara con el silicio.
 
-Todo desarrollador conoce esa sensación: estás inmerso en un proyecto apasionante (en mi caso, forjando el escudo de privacidad criptográfica de [LexiShield](https://github.com/olorinj/lexishield)) y de pronto te encuentras en un laberinto de entornos. Necesitas que tu criatura hable con soltura en Linux, vista con elegancia nativa en Windows y respire en macOS.
+Todo desarrollador conoce esa sensación: estás inmerso en un proyecto apasionante (en mi caso, forjando el escudo de privacidad de [LexiShield](https://github.com/olorinj/lexishield)) y de pronto te encuentras en un laberinto de entornos. Necesitas que tu criatura hable con soltura en Linux, vista con elegancia nativa en Windows y respire en macOS.
 
-Al principio, **dev-forge** era solo un humilde aprendiz en el rincón más oscuro del taller: unos cuantos scripts de apoyo para no tener que saturar mi máquina anfitriona con gigabytes de SDKs incompatibles ni alterar mi sistema operativo personal o corporativo. Pero los proyectos, al igual que los personajes en una buena historia, tienen la costumbre de crecer, evolucionar y reclamar su propio destino.
+Al principio, **dev-forge** era solo un humilde aprendiz en el rincón más oscuro del taller: unos cuantos scripts de apoyo para no tener que saturar mi máquina anfitriona con giga de SDKs incompatibles ni alterar mi sistema operativo personal o corporativo. Pero los proyectos, al igual que los personajes en una buena historia, tienen la costumbre de crecer, evolucionar y reclamar su propio destino.
 
 La chispa prendió en el fuelle. El aprendiz superó con creces su propósito original, cobró identidad propia y se convirtió en la auténtica piedra angular de todos mis desarrollos: una cámara de forja hermética, 100% aislada y offline. Un lugar donde cualquier código fuente entra como mineral en bruto y emerge templado como un binario nativo de alta precisión, sin que un solo byte ensucie el sistema anfitrión.
 
@@ -119,7 +119,7 @@ dev-forge install-bin
 ```
 
 #### En Linux y macOS (Bash / Zsh)
-También puedes añadir la carpeta `bin/` al `PATH` o definir un alias:
+Añade la carpeta `bin/` al `PATH` o define un alias:
 ```bash
 # Añadir al PATH permanentemente
 export PATH="/home/usuario/DEV/dev-forge/bin:$PATH"
@@ -128,14 +128,14 @@ export PATH="/home/usuario/DEV/dev-forge/bin:$PATH"
 alias dev-forge="/home/usuario/DEV/dev-forge/bin/dev-forge"
 ```
 
-#### En Windows (PowerShell)
-Añade la ruta al perfil de PowerShell (`notepad $PROFILE`):
+#### En Windows (PowerShell / CMD)
+Una vez ejecutado `install.ps1` o `dev-forge install-bin`, `dev-forge` queda disponible en el PATH del usuario y en su perfil de PowerShell. Si trabajas directamente sobre el repositorio clonado, puedes añadir la carpeta `bin` a tu PATH o crear un alias:
 ```powershell
 # Añadir al PATH de la sesión o del usuario
 $env:Path += ";C:\DEV\dev-forge\bin"
 
 # O crear un alias en tu $PROFILE
-Set-Alias -Name dev-forge -Value "C:\DEV\dev-forge\bin\dev-forge.ps1"
+Set-Alias -Name dev-forge -Value "C:\DEV\dev-forge\bin\dev-forge.cmd"
 ```
 
 #### Ejecución directa con Python 3
@@ -190,24 +190,10 @@ dev-forge build -p /ruta/a/mi-app-java -t linux
 dev-forge build -p /ruta/a/mi-script -t windows --compiler nuitka
 ```
 
-#### En Windows (PowerShell)
-```powershell
-# Compilar proyecto en Rust o Tauri hacia todos los destinos
-.\bin\dev-forge.ps1 build -p C:\proyectos\mi-proyecto -t all
-
-# Compilar proyecto en Java (JAR)
-.\bin\dev-forge.ps1 build -p C:\proyectos\mi-app-java -t linux
-
-# Compilar ejecutable nativo Windows con MSVC
-.\bin\dev-forge.ps1 build -p C:\proyectos\mi-script -t windows
-
-# Compilar Python con Nuitka (Ahead-of-Time C)
-.\bin\dev-forge.ps1 build -p C:\proyectos\mi-script -t windows -c nuitka
-```
-
 ### 2. Gestión de máquinas virtuales
 
-#### En Linux / macOS
+El comando `dev-forge` unifica el control de las máquinas en Linux, macOS y Windows:
+
 ```bash
 dev-forge status         # Consultar estado de las VMs
 dev-forge up forge-linux # Iniciar máquina Linux
@@ -215,49 +201,25 @@ dev-forge halt           # Detener todas las VMs para liberar RAM
 dev-forge ssh            # Abrir terminal interactiva en forge-linux
 ```
 
-#### En Windows (PowerShell)
-```powershell
-.\bin\dev-forge.ps1 status         # Consultar estado de las VMs
-.\bin\dev-forge.ps1 up forge-linux # Iniciar máquina Linux
-.\bin\dev-forge.ps1 halt           # Detener todas las VMs
-.\bin\dev-forge.ps1 ssh            # Sesión SSH en Linux
-```
-
 ### 3. Validación de salud y pruebas del entorno (`test-vm`)
 
 Para verificar que las toolchains, variables del kernel y enlazadores estén 100% operativos dentro de cada máquina virtual:
 
-#### En Linux / macOS
 ```bash
 dev-forge test-vm forge-linux   # Verifica servicios, kernel sysctl, tmpfs y ccache en Debian 12
 dev-forge test-vm forge-windows # Verifica toolchains (MSVC, Rust, Python, Go, Node, Java, CMake, Ninja)
 ```
 
-#### En Windows
-```powershell
-.\bin\dev-forge.ps1 test-vm forge-linux
-.\bin\dev-forge.ps1 test-vm forge-windows
-```
-
-### 4. Diagnóstico previo (`doctor`) y mantenimiento de caché
+### 4. Diagnóstico previo (`doctor`) y mantenimiento de almacenamiento
 
 Audita automáticamente la virtualización por hardware (VT-x/AMD-V), memoria RAM, espacio en disco, estado de VirtualBox/Vagrant, puertos y controladores del anfitrión:
 
-#### En Linux / macOS
 ```bash
 dev-forge doctor                     # Auditoría integral previa del host y las VMs
 dev-forge clean-cache                # Limpiar toda la caché persistente (~/.dev-forge/cache)
 dev-forge clean-cache -s cargo       # Limpiar solo la caché de un subsistema (cargo, go, pip, gradle, sccache)
 dev-forge compact                    # Compactar y reducir discos virtuales de todas las VMs (recupera espacio en host)
 dev-forge compact linux              # Compactar solo forge-linux (limpieza interna + zeroing + compactación)
-```
-
-#### En Windows
-```powershell
-.\bin\dev-forge.ps1 doctor
-.\bin\dev-forge.ps1 clean-cache
-.\bin\dev-forge.ps1 clean-cache -s cargo
-.\bin\dev-forge.ps1 compact
 ```
 
 ### 5. Configuración de entornos de desarrollo en VS Code (`ide`)
@@ -294,15 +256,6 @@ dev-forge runner start-gitlab
 dev-forge runner status
 dev-forge runner ssh
 dev-forge runner halt
-```
-
-#### En Windows (PowerShell)
-```powershell
-.\bin\dev-forge.ps1 runner up
-.\bin\dev-forge.ps1 runner register <TOKEN> [https://gitlab.com]
-.\bin\dev-forge.ps1 runner start-gitlab
-.\bin\dev-forge.ps1 runner status
-.\bin\dev-forge.ps1 runner halt
 ```
 
 Para más detalles sobre la arquitectura del runner aislado, consulta [`docs/gitlab-ci-runner.md`](docs/gitlab-ci-runner.md).
