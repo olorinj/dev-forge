@@ -241,7 +241,6 @@ dev-forge ide setup-vscode -p /ruta/a/mi-proyecto --profile go
 
 Para validar pipelines de integración continua (`.gitlab-ci.yml`) sin contaminar el host ni depender de minutos en la nube, `dev-forge` ofrece un entorno runner aislado con Docker y GitLab Runner:
 
-#### En Linux / macOS
 ```bash
 # Iniciar la máquina virtual del runner
 dev-forge runner up
