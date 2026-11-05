@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Control de Crecimiento y Compactación de Discos Virtuales (`dev-forge compact`)**:
+  - Implementación con paridad dual en Python (`dev_forge.compact`) y Rust (`crates/forge-cli/src/compact.rs`) del nuevo subcomando `dev-forge compact [forge-linux | forge-windows | forge-runner | all]`.
+  - Configuración preventiva continua de soporte TRIM/Discard y SSD en VirtualBox (`--nonrotational on` y `--discard on`) en el controlador SATA de `Vagrantfile` para todas las VMs.
+  - Ciclo de vida proactivo: si la VM objetivo está apagada, se arranca temporalmente (`vagrant up`) para ejecutar limpieza profunda interna de cachés de compilación intermedias (`/tmp/cargo-target`, `/tmp/go-cache`, `/tmp/build`, journals de systemd) y descarte de sectores (`fstrim` en Linux y `sdelete -z` en Windows) antes de apagarla de nuevo.
+  - Conversión transparente e in-place de discos VMDK a VDI para VMs existentes (`VBoxManage clonemedium disk ... --format VDI`) reasociando el disco al puerto SATA y liberando el medio VMDK original para permitir la compactación física con `VBoxManage modifymedium --compact`.
+  - Restauración automática del estado de energía inicial tras completar la compactación física en el host.
+- **Unificación Universal de la Experiencia CLI Multiplataforma**:
+  - Homogeneización total de la sintaxis `dev-forge <subcomando>` en Linux, macOS y Windows, eliminando la discrepancia de invocar `.\bin\dev-forge.ps1` en entornos Windows.
+  - Optimización de `bin/dev-forge.cmd` para detectar y ejecutar directamente el binario nativo compilado en Rust (`target\release\dev-forge.exe`), evitando sobrecargas de PowerShell.
+  - Registro automático del alias global `dev-forge` en el `$PROFILE` de PowerShell en `install.ps1`, `dev-forge tune` y `dev-forge install-bin`.
+
+### Changed
+- **Documentación Operativa Universal (`README.md` y Guías)**:
+  - Eliminación de encabezados específicos de plataforma y prefijos de ruta en bloques de código; todas las secciones operativas (`build`, `status`, `up`, `halt`, `ssh`, `test-vm`, `doctor`, `clean-cache`, `compact`, `ide`, `runner`) documentan exclusivamente la sintaxis universal `dev-forge`.
+  - Actualización de `docs/vagrant-boxes-guide.md` con la arquitectura de prevención y compactación de almacenamiento.
+
+### Added
 - **Informe Resumen Estructurado de Compilación (`DEV-FORGE BUILD EXECUTION REPORT`)**:
   - Salida formateada y coloreada al término de cada compilación (`dev-forge build`), desglosando proyecto, versión semver detectada, sanitización WiX, destino, componente, perfil y cronometraje preciso de ejecución.
   - Censo inteligente y diferencial de artefactos en `dist/` antes y después de compilar, clasificando entradas por tipo (`[PKG]`, `[GUI]`, `[BIN]`, `[TEST]`) con tamaño formateado en KiB/MiB/GiB y conteo total de artefactos nuevos/actualizados.
