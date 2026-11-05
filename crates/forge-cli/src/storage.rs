@@ -1,5 +1,6 @@
 use crate::terminal::{log_err, log_info, log_ok, log_warn};
 use anyhow::{bail, Result};
+use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use sysinfo::Disks;
@@ -15,6 +16,23 @@ pub struct StorageCandidate {
     pub available_bytes: u64,
     pub transport: String,
     pub speed_tier: u8,
+}
+
+pub fn is_system_mount(mount_str: &str) -> bool {
+    let clean = mount_str.trim_end_matches('/');
+    if clean.starts_with("/run/media/")
+        || clean.starts_with("/media/")
+        || clean.starts_with("/Volumes/")
+        || clean.starts_with("/mnt/")
+    {
+        return false;
+    }
+    for &sys_m in SYSTEM_MOUNTS {
+        if clean == sys_m || clean.starts_with(&format!("{}/", sys_m)) {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn get_drive_speed_tier(transport: &str, is_rotational: bool, path_str: &str) -> u8 {
@@ -34,6 +52,55 @@ pub fn get_drive_speed_tier(transport: &str, is_rotational: bool, path_str: &str
         return 20; // External USB HDD
     }
     30 // Internal SATA/SAS HDD
+}
+
+pub fn detect_device_transport(path_name: &str, given_tran: &str) -> String {
+    if !given_tran.is_empty() {
+        return given_tran.to_string();
+    }
+    let dev_name = path_name.trim_start_matches("/dev/");
+    let base_disk = if dev_name.starts_with("nvme") {
+        if let Some(idx) = dev_name.rfind('p') {
+            &dev_name[..idx]
+        } else {
+            dev_name
+        }
+    } else {
+        dev_name.trim_end_matches(|c: char| c.is_ascii_digit())
+    };
+
+    let sys_path = PathBuf::from(format!("/sys/block/{}", base_disk));
+    if let Ok(target) = std::fs::canonicalize(&sys_path) {
+        let target_str = target.to_string_lossy().to_lowercase();
+        if target_str.contains("usb") {
+            return "usb".to_string();
+        }
+        if target_str.contains("nvme") {
+            return "nvme".to_string();
+        }
+    }
+    String::new()
+}
+
+pub fn parse_lsblk_pairs(line: &str) -> Vec<(&str, &str)> {
+    let mut pairs = Vec::new();
+    let mut rest = line.trim();
+    while !rest.is_empty() {
+        if let Some(eq_idx) = rest.find("=\"") {
+            let key = rest[..eq_idx].trim();
+            let after_quote = &rest[eq_idx + 2..];
+            if let Some(end_quote) = after_quote.find('"') {
+                let value = &after_quote[..end_quote];
+                pairs.push((key, value));
+                rest = after_quote[end_quote + 1..].trim();
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    pairs
 }
 
 pub fn is_user_writable(dir_path: &Path) -> bool {
@@ -100,7 +167,6 @@ pub fn purge_local_caches_for_emergency_space() -> u64 {
 fn inspect_linux_storage() -> Vec<StorageCandidate> {
     use std::process::Command;
 
-    // Use lsblk with key-value pairs (pairs format) to avoid extra dependencies
     let output = match Command::new("lsblk")
         .args([
             "-P",
@@ -123,34 +189,26 @@ fn inspect_linux_storage() -> Vec<StorageCandidate> {
         let mut tran = String::new();
         let mut path_name = String::new();
 
-        // Parse KEY="VALUE" pairs
-        for part in line.split(' ') {
-            if let Some(idx) = part.find("=\"") {
-                let k = &part[..idx];
-                let rest = &part[idx + 2..];
-                let v = rest.trim_end_matches('"');
-                match k {
-                    "MOUNTPOINT" => mount = v.to_string(),
-                    "FSAVAIL" => avail = v.parse::<u64>().unwrap_or(0),
-                    "ROTA" => rota = v == "1",
-                    "TRAN" => tran = v.to_string(),
-                    "PATH" | "NAME" => path_name = v.to_string(),
-                    _ => {}
-                }
+        for (k, v) in parse_lsblk_pairs(line) {
+            match k {
+                "MOUNTPOINT" => mount = v.to_string(),
+                "FSAVAIL" => avail = v.parse::<u64>().unwrap_or(0),
+                "ROTA" => rota = v == "1",
+                "TRAN" => tran = v.to_string(),
+                "PATH" | "NAME" => path_name = v.to_string(),
+                _ => {}
             }
         }
 
         if !mount.is_empty() && avail > 0 {
-            let is_sys = SYSTEM_MOUNTS
-                .iter()
-                .any(|&s| mount == s || mount.starts_with(&format!("{}/", s)));
             let mount_path = Path::new(&mount);
-            if !is_sys && mount_path.is_dir() && is_user_writable(mount_path) {
-                let tier = get_drive_speed_tier(&tran, rota, &path_name);
+            if !is_system_mount(&mount) && mount_path.is_dir() && is_user_writable(mount_path) {
+                let real_tran = detect_device_transport(&path_name, &tran);
+                let tier = get_drive_speed_tier(&real_tran, rota, &path_name);
                 candidates.push(StorageCandidate {
                     mount_point: PathBuf::from(mount),
                     available_bytes: avail,
-                    transport: tran,
+                    transport: real_tran,
                     speed_tier: tier,
                 });
             }
@@ -190,20 +248,20 @@ fn inspect_generic_storage() -> Vec<StorageCandidate> {
 
     for disk in disks.list() {
         let mount = disk.mount_point();
-        let mount_str = mount.to_string_lossy().to_string();
+        let mount_str = mount.to_string_lossy();
 
-        let is_sys = SYSTEM_MOUNTS
-            .iter()
-            .any(|&s| mount_str == s || mount_str.starts_with(&format!("{}/", s)));
-
-        if !is_sys && mount.is_dir() && is_user_writable(mount) {
+        if !is_system_mount(&mount_str) && mount.is_dir() && is_user_writable(mount) {
             let avail = disk.available_space();
             if avail > 0 {
+                let path_str = mount_str.to_string();
+                let real_tran = detect_device_transport(&path_str, "");
+                let is_rotational = disk.is_removable() || real_tran == "usb";
+                let tier = get_drive_speed_tier(&real_tran, is_rotational, &path_str);
                 candidates.push(StorageCandidate {
                     mount_point: mount.to_path_buf(),
                     available_bytes: avail,
-                    transport: "unknown".to_string(),
-                    speed_tier: 50,
+                    transport: real_tran,
+                    speed_tier: tier,
                 });
             }
         }
@@ -213,15 +271,33 @@ fn inspect_generic_storage() -> Vec<StorageCandidate> {
 }
 
 pub fn get_storage_candidates() -> Vec<StorageCandidate> {
+    let mut candidates = Vec::new();
+    let mut seen = HashSet::new();
+
     #[cfg(target_os = "linux")]
     {
-        let linux_candidates = inspect_linux_storage();
-        if !linux_candidates.is_empty() {
-            return linux_candidates;
+        for c in inspect_linux_storage() {
+            let key = c
+                .mount_point
+                .canonicalize()
+                .unwrap_or_else(|_| c.mount_point.clone());
+            if seen.insert(key) {
+                candidates.push(c);
+            }
         }
     }
 
-    inspect_generic_storage()
+    for c in inspect_generic_storage() {
+        let key = c
+            .mount_point
+            .canonicalize()
+            .unwrap_or_else(|_| c.mount_point.clone());
+        if seen.insert(key) {
+            candidates.push(c);
+        }
+    }
+
+    candidates
 }
 
 pub fn select_fastest_staging_dir(
@@ -373,6 +449,39 @@ mod tests {
         assert!(ssd > mmc);
         assert!(mmc > hdd);
         assert!(hdd > usb_hdd);
+    }
+
+    #[test]
+    fn test_is_system_mount_whitelist() {
+        // Removable external user mounts must NOT be blocked
+        assert!(!is_system_mount("/run/media/olorinj/WD Elements AE"));
+        assert!(!is_system_mount("/run/media/user/backup"));
+        assert!(!is_system_mount("/media/olorinj/USB-DRIVE"));
+        assert!(!is_system_mount("/Volumes/ExternalSSD"));
+        assert!(!is_system_mount("/mnt/data"));
+
+        // Critical system mounts must be blocked
+        assert!(is_system_mount("/bin"));
+        assert!(is_system_mount("/boot"));
+        assert!(is_system_mount("/usr/bin"));
+        assert!(is_system_mount("/run/systemd"));
+        assert!(is_system_mount("/run/user/1000"));
+        assert!(is_system_mount("/sys/firmware"));
+    }
+
+    #[test]
+    fn test_parse_lsblk_pairs_with_spaces() {
+        let line = r#"NAME="sda1" PATH="/dev/sda1" MOUNTPOINT="/run/media/olorinj/WD Elements AE" FSTYPE="ntfs" SIZE="2500474175488" FSAVAIL="506806968320" ROTA="1" TRAN="usb""#;
+        let pairs = parse_lsblk_pairs(line);
+        let map: std::collections::HashMap<_, _> = pairs.into_iter().collect();
+
+        assert_eq!(map.get("NAME"), Some(&"sda1"));
+        assert_eq!(
+            map.get("MOUNTPOINT"),
+            Some(&"/run/media/olorinj/WD Elements AE")
+        );
+        assert_eq!(map.get("TRAN"), Some(&"usb"));
+        assert_eq!(map.get("FSAVAIL"), Some(&"506806968320"));
     }
 
     #[test]

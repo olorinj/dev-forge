@@ -303,7 +303,7 @@ class TestDevForge(unittest.TestCase):
         self.assertGreaterEqual(freed, 0)
 
     def test_storage_speed_tiering(self):
-        from dev_forge.storage import get_drive_speed_tier
+        from dev_forge.storage import get_drive_speed_tier, is_system_mount
 
         nvme = get_drive_speed_tier("nvme", False, "/dev/nvme0n1p1")
         ssd = get_drive_speed_tier("sata", False, "/dev/sda1")
@@ -315,6 +315,18 @@ class TestDevForge(unittest.TestCase):
         self.assertGreater(ssd, mmc)
         self.assertGreater(mmc, hdd)
         self.assertGreater(hdd, usb_hdd)
+
+        # External media whitelist
+        self.assertFalse(is_system_mount("/run/media/olorinj/WD Elements AE"))
+        self.assertFalse(is_system_mount("/media/user/external-disk"))
+        self.assertFalse(is_system_mount("/Volumes/Backup"))
+        self.assertFalse(is_system_mount("/mnt/data"))
+
+        # Critical system mounts
+        self.assertTrue(is_system_mount("/bin"))
+        self.assertTrue(is_system_mount("/boot"))
+        self.assertTrue(is_system_mount("/run/systemd"))
+        self.assertTrue(is_system_mount("/run/user/1000"))
 
 
 if __name__ == "__main__":

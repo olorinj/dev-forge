@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Optimización de `bin/dev-forge.cmd` para detectar y ejecutar directamente el binario nativo compilado en Rust (`target\release\dev-forge.exe`), evitando sobrecargas de PowerShell.
   - Registro automático del alias global `dev-forge` en el `$PROFILE` de PowerShell en `install.ps1`, `dev-forge tune` y `dev-forge install-bin`.
 
+### Fixed
+- **Detección de Unidades Externas y Rutas con Espacios en Storage Tiering**:
+  - Corrección del filtrado de rutas de sistema (`SYSTEM_MOUNTS`): adición de regla de admisión explícita para puntos de montaje de usuario en `/run/media/`, `/media/`, `/Volumes/` y `/mnt/`, evitando que unidades USB automontadas por systemd/udisks2 fueran descartadas como directorios de sistema.
+  - Corrección del parser de pares clave-valor de `lsblk` en Rust (`crates/forge-cli/src/storage.rs`) para procesar correctamente cadenas delimitadas por comillas con espacios en la ruta (ej. `/run/media/olorinj/WD Elements AE`).
+  - Detección precisa de transporte de bus USB en Linux mediante inspección sysfs (`/sys/block/<disco_base>`) cuando las particiones individuales omiten el atributo `TRAN`.
+  - Discriminación estricta de puntos de montaje genuinos mediante `os.path.ismount` en Python y `sysinfo::Disks` en Rust.
+
 ### Changed
 - **Normalización Lingüística y Tipográfica de Banners e Interfaz (Sentence Case)**:
   - Reemplazo del lema anglicizado en Title Case por la denominación en español en tipo oración: «Forja de compilación offline multilenguaje» en los banners de bienvenida de Rust (`terminal.rs`) y Python (`banner.py`).

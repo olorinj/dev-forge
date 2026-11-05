@@ -31,6 +31,51 @@ SYSTEM_MOUNTS = {
 }
 
 
+def is_system_mount(path_str: str) -> bool:
+    """Check if path is a virtual filesystem or critical system root to ignore.
+    
+    Explicitly admits removable user storage locations like /run/media/ or /media/.
+    """
+    clean = path_str.rstrip("/")
+    if (
+        clean.startswith("/run/media/")
+        or clean.startswith("/media/")
+        or clean.startswith("/Volumes/")
+        or clean.startswith("/mnt/")
+    ):
+        return False
+    for sys_m in SYSTEM_MOUNTS:
+        if clean == sys_m or clean.startswith(f"{sys_m}/"):
+            return True
+    return False
+
+
+def detect_device_transport(path_name: str, given_tran: str) -> str:
+    """Detect if the underlying disk is USB, NVMe, etc. using sysfs when tran is omitted."""
+    if given_tran:
+        return given_tran
+    dev_name = Path(path_name).name
+    import re
+    if dev_name.startswith("nvme"):
+        m = re.match(r"(nvme\d+n\d+)", dev_name)
+        base = m.group(1) if m else dev_name
+    else:
+        m = re.match(r"([a-z]+)", dev_name)
+        base = m.group(1) if m else dev_name
+
+    sys_block = Path(f"/sys/block/{base}")
+    if sys_block.exists():
+        try:
+            resolved = str(sys_block.resolve()).lower()
+            if "usb" in resolved:
+                return "usb"
+            if "nvme" in resolved:
+                return "nvme"
+        except Exception:
+            pass
+    return ""
+
+
 @dataclass
 class StorageCandidate:
     """Represents a mounted filesystem candidate for scratch/staging operations."""
@@ -126,22 +171,18 @@ def inspect_linux_storage() -> List[StorageCandidate]:
         if mount and avail is not None and avail > 0:
             m_path = Path(mount)
             # Filter out virtual filesystems and critical system roots
-            is_sys = any(
-                str(m_path) == sys_m or str(m_path).startswith(f"{sys_m}/")
-                for sys_m in SYSTEM_MOUNTS
-            )
-            # Must not be a system root and must be writable
-            if not is_sys and m_path.is_dir() and is_user_writable(m_path):
+            if not is_system_mount(str(m_path)) and m_path.is_dir() and is_user_writable(m_path):
                 try:
                     st = os.statvfs(mount)
                     real_avail = st.f_bavail * st.f_frsize
-                    tier = get_drive_speed_tier(tran, rota, path_name)
+                    real_tran = detect_device_transport(path_name, tran)
+                    tier = get_drive_speed_tier(real_tran, rota, path_name)
                     candidates.append(
                         StorageCandidate(
                             mount_point=m_path,
                             available_bytes=real_avail,
                             is_rotational=rota,
-                            transport=tran,
+                            transport=real_tran,
                             speed_tier=tier,
                         )
                     )
@@ -188,14 +229,28 @@ def inspect_generic_storage() -> List[StorageCandidate]:
             if drive_root.is_dir():
                 check_paths.append(drive_root)
     else:
-        for p in [Path("/mnt/data"), Path("/Volumes"), Path("/media")]:
+        for p in [Path("/mnt/data"), Path("/run/media"), Path("/media"), Path("/Volumes")]:
             if p.is_dir():
                 check_paths.append(p)
+                try:
+                    for sub in p.iterdir():
+                        if sub.is_dir():
+                            check_paths.append(sub)
+                            try:
+                                for user_sub in sub.iterdir():
+                                    if user_sub.is_dir():
+                                        check_paths.append(user_sub)
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
 
     seen_mounts = set()
     for p in check_paths:
         try:
             if not is_user_writable(p):
+                continue
+            if not (os.path.ismount(p) or p == Path.home()):
                 continue
             total, used, free = shutil.disk_usage(p)
             resolved = p.resolve()
@@ -219,11 +274,23 @@ def inspect_generic_storage() -> List[StorageCandidate]:
 
 def get_all_storage_candidates() -> List[StorageCandidate]:
     """Get list of candidate storage volumes sorted by speed tier and available space."""
+    candidates = []
+    seen = set()
+
     if os.name != "nt" and shutil.which("lsblk"):
-        candidates = inspect_linux_storage()
-        if candidates:
-            return candidates
-    return inspect_generic_storage()
+        for c in inspect_linux_storage():
+            res = c.mount_point.resolve()
+            if res not in seen:
+                seen.add(res)
+                candidates.append(c)
+
+    for c in inspect_generic_storage():
+        res = c.mount_point.resolve()
+        if res not in seen:
+            seen.add(res)
+            candidates.append(c)
+
+    return candidates
 
 
 def select_fastest_staging_dir(
