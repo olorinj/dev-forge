@@ -14,7 +14,7 @@ from dev_forge.hardware import detect_hardware
 
 def run_doctor() -> None:
     """Execute complete environment diagnostic suite."""
-    print("\033[1;36m=== [dev-forge doctor] Diagnóstico del Entorno Multi-Plataforma (Motor Python) ===\033[0m\n")
+    print("\033[1;36m=== [dev-forge doctor] Diagnóstico del entorno multiplataforma (motor Python) ===\033[0m\n")
 
     pass_count = 0
     warn_count = 0

@@ -57,7 +57,7 @@ def prompt_menu(args: Any) -> None:
                 args.project = expand_path(manual)
 
     print("\n\033[1;36m================================================================\033[0m")
-    print("\033[1;36m       dev-forge : Menú de Compilación Interactivo\033[0m")
+    print("\033[1;36m       dev-forge : Menú de compilación interactivo\033[0m")
     print("\033[1;36m================================================================\033[0m")
     print(f"Proyecto a procesar: \033[1m{args.project}\033[0m")
 
@@ -67,7 +67,7 @@ def prompt_menu(args: Any) -> None:
         print("  [1] Todos los componentes (CLI + GUI) \033[2m[Predeterminado]\033[0m")
         print("  [2] Solo ejecutable CLI")
         print("  [3] Solo aplicación GUI (Desktop)")
-        print("  [4] Solo ejecutables de Testing / Pruebas (Test runners)")
+        print("  [4] Solo ejecutables de pruebas (test runners)")
         try:
             choice = input("\033[1mOpción [1-4] (Intro para opción 1): \033[0m").strip()
         except (EOFError, KeyboardInterrupt):
@@ -85,7 +85,7 @@ def prompt_menu(args: Any) -> None:
 
     # 2. Target OS Selection
     if not getattr(args, "target", None):
-        print("\n\033[1;33m? [2/4] Seleccione el Sistema Operativo destino:\033[0m")
+        print("\n\033[1;33m? [2/4] Seleccione el sistema operativo de destino:\033[0m")
         print("  [1] Todos los sistemas (Linux, Windows, macOS) \033[2m[Predeterminado]\033[0m")
         print("  [2] Solo Linux")
         print("  [3] Solo Windows")
@@ -128,8 +128,8 @@ def prompt_menu(args: Any) -> None:
     # 4. Build Profile
     if not getattr(args, "profile", None):
         print("\n\033[1;33m? [4/4] Seleccione el modo de compilación:\033[0m")
-        print("  [1] Release (Producción, optimizado) \033[2m[Predeterminado]\033[0m")
-        print("  [2] Testing / Debug (Rápido, con símbolos y aserciones)")
+        print("  [1] Release (producción, optimizado) \033[2m[Predeterminado]\033[0m")
+        print("  [2] Testing / Debug (rápido, con símbolos y aserciones)")
         try:
             choice = input("\033[1mOpción [1-2] (Intro para opción 1): \033[0m").strip()
         except (EOFError, KeyboardInterrupt):

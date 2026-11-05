@@ -13,7 +13,7 @@ pub struct DoctorReport {
 pub fn run_doctor() -> anyhow::Result<()> {
     println!(
         "{}",
-        "=== [dev-forge doctor] Diagnóstico del Entorno Multi-Plataforma ==="
+        "=== [dev-forge doctor] Diagnóstico del entorno multiplataforma ==="
             .cyan()
             .bold()
     );

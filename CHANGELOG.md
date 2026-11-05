@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Registro automático del alias global `dev-forge` en el `$PROFILE` de PowerShell en `install.ps1`, `dev-forge tune` y `dev-forge install-bin`.
 
 ### Changed
+- **Normalización Lingüística y Tipográfica de Banners e Interfaz (Sentence Case)**:
+  - Reemplazo del lema anglicizado en Title Case por la denominación en español en tipo oración: «Forja de compilación offline multilenguaje» en los banners de bienvenida de Rust (`terminal.rs`) y Python (`banner.py`).
+  - Homogeneización a estilo oración de los encabezados y opciones del menú interactivo CLI (`dev_forge/menu.py` y `crates/forge-cli/src/menu.rs`).
+  - Normalización en español y estilo oración del informe de finalización de compilación («Informe de ejecución de compilación dev-forge», «Tipo de proyecto», «Plataforma de destino», «Componente o tipo», «Modo o perfil», «Duración total», «Resultado final: Éxito» y «Artefactos generados»).
+  - Normalización del encabezado de diagnóstico en `dev-forge doctor` («Diagnóstico del entorno multiplataforma»).
 - **Documentación Operativa Universal (`README.md` y Guías)**:
   - Eliminación de encabezados específicos de plataforma y prefijos de ruta en bloques de código; todas las secciones operativas (`build`, `status`, `up`, `halt`, `ssh`, `test-vm`, `doctor`, `clean-cache`, `compact`, `ide`, `runner`) documentan exclusivamente la sintaxis universal `dev-forge`.
   - Actualización de `docs/vagrant-boxes-guide.md` con la arquitectura de prevención y compactación de almacenamiento.

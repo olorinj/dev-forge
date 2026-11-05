@@ -62,7 +62,7 @@ pub fn print_banner() {
             .cyan()
             .bold()
     );
-    println!("       Universal Multi-Language Offline Build Forge\n");
+    println!("       Forja de compilación offline multilenguaje\n");
 }
 
 pub fn log_info(msg: &str) {

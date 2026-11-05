@@ -80,7 +80,7 @@ pub fn prompt_menu(args: &mut BuildArgs) -> io::Result<()> {
     );
     println!(
         "{}",
-        "       dev-forge : Menú de Compilación Interactivo"
+        "       dev-forge : Menú de compilación interactivo"
             .cyan()
             .bold()
     );
@@ -104,7 +104,7 @@ pub fn prompt_menu(args: &mut BuildArgs) -> io::Result<()> {
         );
         println!("  [2] Solo ejecutable CLI");
         println!("  [3] Solo aplicación GUI (Desktop)");
-        println!("  [4] Solo ejecutables de Testing / Pruebas (Test runners)");
+        println!("  [4] Solo ejecutables de pruebas (test runners)");
         print!("{}", "Opción [1-4] (Intro para opción 1): ".bold());
         io::stdout().flush()?;
 
@@ -125,7 +125,7 @@ pub fn prompt_menu(args: &mut BuildArgs) -> io::Result<()> {
     if args.target.is_none() {
         println!(
             "\n{}",
-            "? [2/4] Seleccione el Sistema Operativo destino:"
+            "? [2/4] Seleccione el sistema operativo de destino:"
                 .yellow()
                 .bold()
         );
@@ -181,10 +181,10 @@ pub fn prompt_menu(args: &mut BuildArgs) -> io::Result<()> {
             "? [4/4] Seleccione el modo de compilación:".yellow().bold()
         );
         println!(
-            "  [1] Release (Producción, optimizado) {}",
+            "  [1] Release (producción, optimizado) {}",
             "[Predeterminado]".dimmed()
         );
-        println!("  [2] Testing / Debug (Rápido, con símbolos y aserciones)");
+        println!("  [2] Testing / Debug (rápido, con símbolos y aserciones)");
         print!("{}", "Opción [1-2] (Intro para opción 1): ".bold());
         io::stdout().flush()?;
 

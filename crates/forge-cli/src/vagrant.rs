@@ -1620,7 +1620,7 @@ fn print_build_summary(opts: &BuildSummaryOptions) {
     );
     eprintln!(
         "{}",
-        "                    DEV-FORGE BUILD EXECUTION REPORT"
+        "               Informe de ejecución de compilación dev-forge"
             .cyan()
             .bold()
     );
@@ -1636,7 +1636,7 @@ fn print_build_summary(opts: &BuildSummaryOptions) {
     );
     eprintln!(
         "{:<25}: {}",
-        "Tipo de Proyecto".bold(),
+        "Tipo de proyecto".bold(),
         opts.ptype.to_string().cyan()
     );
     eprintln!(
@@ -1647,32 +1647,32 @@ fn print_build_summary(opts: &BuildSummaryOptions) {
     );
     eprintln!(
         "{:<25}: {}",
-        "Destino Plataforma".bold(),
+        "Plataforma de destino".bold(),
         opts.target.to_string().green().bold()
     );
     eprintln!(
         "{:<25}: {}",
-        "Componente / Tipo".bold(),
+        "Componente o tipo".bold(),
         opts.component.to_string().cyan()
     );
     eprintln!(
         "{:<25}: {}",
-        "Modo / Perfil".bold(),
+        "Modo o perfil".bold(),
         opts.profile.to_string().yellow().bold()
     );
     eprintln!(
         "{:<25}: {}",
-        "Duración Total".bold(),
+        "Duración total".bold(),
         format_duration_friendly(opts.elapsed).green().bold()
     );
     eprintln!(
         "{:<25}: {}",
-        "Resultado Final".bold(),
-        "SUCCESS".green().bold()
+        "Resultado final".bold(),
+        "Éxito".green().bold()
     );
 
     eprintln!();
-    eprintln!("{}", "--- ARTEFACTOS GENERADOS (dist/) ---".cyan().bold());
+    eprintln!("{}", "--- Artefactos generados (dist/) ---".cyan().bold());
     if generated_artifacts.is_empty() {
         eprintln!("  (No se encontraron artefactos listados en dist/)");
     } else {
@@ -1695,7 +1695,7 @@ fn print_build_summary(opts: &BuildSummaryOptions) {
     eprintln!();
     eprintln!(
         "{:<25}: {} nuevo(s) / actualizado(s) ({})",
-        "Total artefactos".bold(),
+        "Total de artefactos".bold(),
         generated_artifacts.len().to_string().bold(),
         format_bytes(total_bytes).green().bold()
     );

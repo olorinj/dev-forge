@@ -11,7 +11,7 @@ ASCII_BANNER = r"""  ===========================================================
     | |_| | |___  \ V /|_____|  _|| |_| |  _ <| |_| | |___ 
     |____/|_____|  \_/       |_|   \___/|_| \_\\____|_____|
   ================================================================
-       Universal Multi-Language Offline Build Forge (Python)
+       Forja de compilación offline multilenguaje (motor Python)
 """
 
 # ANSI Color escapes
