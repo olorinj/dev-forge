@@ -1,3 +1,4 @@
+use crate::storage::select_fastest_staging_dir;
 use crate::terminal::{log_err, log_info, log_ok, log_warn};
 use crate::vagrant::{cmd_halt, cmd_up, run_vagrant_streaming};
 use anyhow::{bail, Context, Result};
@@ -117,18 +118,25 @@ fn clean_guest_storage(machine: &str) -> bool {
 
 fn convert_vmdk_to_vdi(vbox_name: &str, vmdk_path: &Path) -> Result<PathBuf> {
     let vbox_cmd = get_vboxmanage_cmd().context("VBoxManage no está disponible")?;
-    let mut vdi_path = vmdk_path.with_extension("vdi");
-    if vdi_path.exists() {
+    let orig_parent = vmdk_path.parent().unwrap_or_else(|| Path::new("."));
+    let vmdk_size = std::fs::metadata(vmdk_path).map(|m| m.len()).unwrap_or(0);
+
+    // Seleccionar unidad óptima por velocidad y capacidad
+    let staging_dir = select_fastest_staging_dir(vmdk_size, orig_parent)?;
+    let mut staged_vdi = staging_dir.join(format!(
+        "{}.vdi",
+        vmdk_path.file_stem().unwrap_or_default().to_string_lossy()
+    ));
+    if staged_vdi.exists() {
         let stem = vmdk_path.file_stem().unwrap_or_default().to_string_lossy();
-        let parent = vmdk_path.parent().unwrap_or_else(|| Path::new("."));
-        vdi_path = parent.join(format!("{}-converted.vdi", stem));
+        staged_vdi = staging_dir.join(format!("{}-converted.vdi", stem));
     }
 
     log_info(&format!(
         "[{}] Convirtiendo disco {} -> {} (VDI)...",
         vbox_name,
         vmdk_path.display(),
-        vdi_path.display()
+        staged_vdi.display()
     ));
 
     let clone_status = Command::new(&vbox_cmd)
@@ -136,7 +144,7 @@ fn convert_vmdk_to_vdi(vbox_name: &str, vmdk_path: &Path) -> Result<PathBuf> {
             "clonemedium",
             "disk",
             &vmdk_path.to_string_lossy(),
-            &vdi_path.to_string_lossy(),
+            &staged_vdi.to_string_lossy(),
             "--format",
             "VDI",
         ])
@@ -149,39 +157,8 @@ fn convert_vmdk_to_vdi(vbox_name: &str, vmdk_path: &Path) -> Result<PathBuf> {
         );
     }
 
-    log_info(&format!(
-        "[{}] Reasociando nuevo disco VDI al controlador SATA...",
-        vbox_name
-    ));
-
-    let attach_status = Command::new(&vbox_cmd)
-        .args([
-            "storageattach",
-            vbox_name,
-            "--storagectl",
-            "SATA Controller",
-            "--port",
-            "0",
-            "--device",
-            "0",
-            "--type",
-            "hdd",
-            "--medium",
-            &vdi_path.to_string_lossy(),
-            "--nonrotational",
-            "on",
-            "--discard",
-            "on",
-        ])
-        .status()?;
-
-    if !attach_status.success() {
-        bail!(
-            "Fallo al asociar {} a la máquina {}",
-            vdi_path.display(),
-            vbox_name
-        );
-    }
+    // Compactar el VDI en la unidad rápida
+    let _ = compact_vdi_disk(&staged_vdi);
 
     log_info(&format!(
         "[{}] Purgando medio VMDK anterior ({}) de VirtualBox...",
@@ -202,11 +179,83 @@ fn convert_vmdk_to_vdi(vbox_name: &str, vmdk_path: &Path) -> Result<PathBuf> {
         let _ = std::fs::remove_file(vmdk_path);
     }
 
-    log_ok(&format!(
-        "[{}] Disco migrado a VDI nativo con éxito.",
+    let mut final_vdi = staged_vdi;
+
+    // Si se clonó en otra unidad, evaluar mover de vuelta a orig_parent si el espacio liberado lo permite
+    if staging_dir != orig_parent && final_vdi.exists() {
+        let vdi_size = std::fs::metadata(&final_vdi).map(|m| m.len()).unwrap_or(0);
+        let disks = sysinfo::Disks::new_with_refreshed_list();
+        let mut orig_free = 0;
+        for d in disks.list() {
+            if orig_parent.starts_with(d.mount_point()) {
+                orig_free = d.available_space();
+                break;
+            }
+        }
+
+        if orig_free >= (vdi_size as f64 * 1.1) as u64 {
+            let target_path = orig_parent.join(final_vdi.file_name().unwrap_or_default());
+            log_info(&format!(
+                "[{}] Trasladando VDI compactado de vuelta a la carpeta original ({})...",
+                vbox_name,
+                target_path.display()
+            ));
+            if std::fs::rename(&final_vdi, &target_path).is_ok()
+                || (std::fs::copy(&final_vdi, &target_path).is_ok()
+                    && std::fs::remove_file(&final_vdi).is_ok())
+            {
+                final_vdi = target_path;
+                let _ = std::fs::remove_dir(&staging_dir);
+            }
+        } else {
+            log_info(&format!(
+                "[{}] Carpeta original aún sin espacio suficiente. Conservando VDI en: {}",
+                vbox_name,
+                final_vdi.display()
+            ));
+        }
+    }
+
+    log_info(&format!(
+        "[{}] Reasociando nuevo disco VDI al controlador SATA...",
         vbox_name
     ));
-    Ok(vdi_path)
+
+    let attach_status = Command::new(&vbox_cmd)
+        .args([
+            "storageattach",
+            vbox_name,
+            "--storagectl",
+            "SATA Controller",
+            "--port",
+            "0",
+            "--device",
+            "0",
+            "--type",
+            "hdd",
+            "--medium",
+            &final_vdi.to_string_lossy(),
+            "--nonrotational",
+            "on",
+            "--discard",
+            "on",
+        ])
+        .status()?;
+
+    if !attach_status.success() {
+        bail!(
+            "Fallo al asociar {} a la máquina {}",
+            final_vdi.display(),
+            vbox_name
+        );
+    }
+
+    log_ok(&format!(
+        "[{}] Disco migrado a VDI nativo con éxito en: {}",
+        vbox_name,
+        final_vdi.display()
+    ));
+    Ok(final_vdi)
 }
 
 fn compact_vdi_disk(vdi_path: &Path) -> Result<(u64, u64)> {

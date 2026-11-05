@@ -12,6 +12,7 @@ mod ide;
 mod keyboard;
 mod menu;
 mod project;
+mod storage;
 mod terminal;
 mod vagrant;
 

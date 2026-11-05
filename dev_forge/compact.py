@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from dev_forge.banner import log_err, log_info, log_ok, log_warn
+from dev_forge.storage import select_fastest_staging_dir
 from dev_forge.vagrant import get_forge_dir, run_vagrant_streaming
 
 VM_CANONICAL_NAMES: Dict[str, str] = {
@@ -120,20 +121,28 @@ def clean_guest_storage(machine: str) -> bool:
 
 
 def convert_vmdk_to_vdi(vbox_name: str, vmdk_path: Path) -> Optional[Path]:
-    """Convert an existing VMDK disk to VDI, reattach it to the VM, and close old VMDK."""
+    """Convert an existing VMDK disk to VDI, reattach it to the VM, and close old VMDK.
+
+    Uses smart storage tiering to stage the clone on the fastest storage device with
+    sufficient capacity if the original disk does not have enough free space.
+    """
     vbox_cmd = get_vboxmanage_cmd()
     if not vbox_cmd:
         log_err("VBoxManage no está disponible para clonar disco.")
         return None
 
-    vdi_path = vmdk_path.with_suffix(".vdi")
-    if vdi_path.exists():
-        # Avoid clobbering existing file with same name
-        vdi_path = vmdk_path.parent / f"{vmdk_path.stem}-converted.vdi"
+    vmdk_size = vmdk_path.stat().st_size if vmdk_path.exists() else 0
+    orig_parent = vmdk_path.parent
 
-    log_info(f"[{vbox_name}] Convirtiendo disco {vmdk_path.name} -> {vdi_path.name} (VDI)...")
+    # Select optimal staging directory based on drive speed and available space
+    staging_dir = select_fastest_staging_dir(vmdk_size, orig_parent)
+    staged_vdi_path = staging_dir / f"{vmdk_path.stem}.vdi"
+    if staged_vdi_path.exists():
+        staged_vdi_path = staging_dir / f"{vmdk_path.stem}-converted.vdi"
+
+    log_info(f"[{vbox_name}] Convirtiendo disco {vmdk_path.name} -> {staged_vdi_path} (VDI)...")
     res_clone = subprocess.run(
-        [vbox_cmd, "clonemedium", "disk", str(vmdk_path), str(vdi_path), "--format", "VDI"],
+        [vbox_cmd, "clonemedium", "disk", str(vmdk_path), str(staged_vdi_path), "--format", "VDI"],
         capture_output=True,
         text=True,
         check=False,
@@ -142,7 +151,51 @@ def convert_vmdk_to_vdi(vbox_name: str, vmdk_path: Path) -> Optional[Path]:
         log_err(f"Fallo al clonar {vmdk_path} a VDI:\n{res_clone.stderr}")
         return None
 
-    log_info(f"[{vbox_name}] Reasociando nuevo disco VDI al controlador SATA...")
+    # Compact the new VDI while on staging directory
+    compact_vdi_disk(staged_vdi_path)
+
+    # Detach original VMDK and close/delete it to reclaim space in orig_parent
+    log_info(f"[{vbox_name}] Purgando medio VMDK anterior de VirtualBox ({vmdk_path.name})...")
+    res_close = subprocess.run(
+        [vbox_cmd, "closemedium", "disk", str(vmdk_path), "--delete"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res_close.returncode != 0:
+        log_warn(f"Aviso al cerrar medio en VirtualBox: {res_close.stderr.strip()}")
+        if vmdk_path.exists():
+            try:
+                vmdk_path.unlink()
+            except Exception:
+                pass
+
+    final_vdi_path = staged_vdi_path
+
+    # If staged on a different drive, evaluate moving it back to original directory if space allows
+    if staging_dir != orig_parent and staged_vdi_path.exists():
+        vdi_size = staged_vdi_path.stat().st_size
+        try:
+            _, _, free_orig = shutil.disk_usage(orig_parent)
+            if free_orig >= int(vdi_size * 1.1):
+                target_dest = orig_parent / staged_vdi_path.name
+                log_info(f"[{vbox_name}] Trasladando VDI compactado de vuelta a la carpeta de la VM ({target_dest.name})...")
+                shutil.move(str(staged_vdi_path), str(target_dest))
+                final_vdi_path = target_dest
+                # Clean up staging dir if empty
+                try:
+                    staging_dir.rmdir()
+                except Exception:
+                    pass
+            else:
+                log_info(
+                    f"[{vbox_name}] Carpeta original aún sin espacio suficiente. "
+                    f"Conservando VDI en unidad de alto rendimiento: {staged_vdi_path}"
+                )
+        except Exception as e:
+            log_warn(f"No se pudo trasladar VDI a carpeta original: {e}")
+
+    log_info(f"[{vbox_name}] Reasociando nuevo disco VDI ({final_vdi_path.name}) al controlador SATA...")
     res_attach = subprocess.run(
         [
             vbox_cmd,
@@ -157,7 +210,7 @@ def convert_vmdk_to_vdi(vbox_name: str, vmdk_path: Path) -> Optional[Path]:
             "--type",
             "hdd",
             "--medium",
-            str(vdi_path),
+            str(final_vdi_path),
             "--nonrotational",
             "on",
             "--discard",
@@ -171,24 +224,8 @@ def convert_vmdk_to_vdi(vbox_name: str, vmdk_path: Path) -> Optional[Path]:
         log_err(f"Fallo al adjuntar VDI a la VM:\n{res_attach.stderr}")
         return None
 
-    log_info(f"[{vbox_name}] Purgando medio VMDK anterior de VirtualBox ({vmdk_path.name})...")
-    res_close = subprocess.run(
-        [vbox_cmd, "closemedium", "disk", str(vmdk_path), "--delete"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res_close.returncode != 0:
-        # Fallback manual deletion if already detached
-        log_warn(f"Aviso al cerrar medio en VirtualBox: {res_close.stderr.strip()}")
-        if vmdk_path.exists():
-            try:
-                vmdk_path.unlink()
-            except Exception:
-                pass
-
-    log_ok(f"[{vbox_name}] Disco migrado a VDI nativo con éxito.")
-    return vdi_path
+    log_ok(f"[{vbox_name}] Disco migrado a VDI nativo con éxito en: {final_vdi_path}")
+    return final_vdi_path
 
 
 def compact_vdi_disk(vdi_path: Path) -> Tuple[bool, int, int]:

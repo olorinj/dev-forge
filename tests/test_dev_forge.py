@@ -285,6 +285,20 @@ class TestDevForge(unittest.TestCase):
         self.assertEqual(normalize_machine_name("runner"), "forge-runner")
         self.assertIsNone(normalize_machine_name("unknown-vm"))
 
+    def test_storage_speed_tiering(self):
+        from dev_forge.storage import get_drive_speed_tier
+
+        nvme = get_drive_speed_tier("nvme", False, "/dev/nvme0n1p1")
+        ssd = get_drive_speed_tier("sata", False, "/dev/sda1")
+        mmc = get_drive_speed_tier("mmc", False, "/dev/mmcblk0p1")
+        hdd = get_drive_speed_tier("sata", True, "/dev/sdb1")
+        usb_hdd = get_drive_speed_tier("usb", True, "/dev/sdc1")
+
+        self.assertGreater(nvme, ssd)
+        self.assertGreater(ssd, mmc)
+        self.assertGreater(mmc, hdd)
+        self.assertGreater(hdd, usb_hdd)
+
 
 if __name__ == "__main__":
     unittest.main()
