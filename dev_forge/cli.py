@@ -188,6 +188,16 @@ def create_parser() -> argparse.ArgumentParser:
     cache_parser = subparsers.add_parser("clean-cache", help="Clean persistent host compiler cache (~/.dev-forge/cache)")
     cache_parser.add_argument("-s", "--subsystem", help="Specific subsystem to clean (cargo | go | pip | gradle | sccache)")
 
+    # 10b. compact
+    compact_parser = subparsers.add_parser("compact", help="Compact and shrink VM virtual disks to reclaim host disk space")
+    compact_parser.add_argument(
+        "machine",
+        nargs="?",
+        default="all",
+        choices=["forge-linux", "forge-windows", "forge-runner", "all", "linux", "windows", "runner"],
+        help="Target VM to compact (default: all)",
+    )
+
     # 11. completions
     comp_parser = subparsers.add_parser("completions", help="Generate shell completions")
     comp_parser.add_argument("shell", choices=["bash", "zsh", "powershell", "fish"])
@@ -285,6 +295,9 @@ def main(argv=None) -> None:
     elif args.subcommand == "clean-cache":
         from dev_forge.cache import clean_cache
         clean_cache(args.subsystem)
+    elif args.subcommand == "compact":
+        from dev_forge.compact import run_compact
+        run_compact(args.machine)
     elif args.subcommand == "completions":
         print(f"# Completions for {args.shell} are automatically supported via dev-forge")
     elif args.subcommand == "install-bin":

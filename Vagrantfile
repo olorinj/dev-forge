@@ -156,6 +156,7 @@ Vagrant.configure("2") do |config|
       vb.customize ["modifyvm", :id, "--paravirtprovider", is_darwin ? "default" : "kvm"]
       vb.customize ["modifyvm", :id, "--nictype1", "virtio"]
       vb.customize ["storagectl", :id, "--name", "SATA Controller", "--hostiocache", "on"]
+      vb.customize ["storageattach", :id, "--storagectl", "SATA Controller", "--port", "0", "--device", "0", "--nonrotational", "on", "--discard", "on"]
       vb.customize ["modifyvm", :id, "--nested-hw-virt", "on"] unless is_darwin
       vb.customize ["modifyvm", :id, "--nestedpaging", "on"]
       vb.customize ["modifyvm", :id, "--vtxvpid", "on"]
@@ -204,6 +205,7 @@ Vagrant.configure("2") do |config|
       vb.customize ["modifyvm", :id, "--ioapic", "on"]
       vb.customize ["modifyvm", :id, "--paravirtprovider", "hyperv"]
       vb.customize ["storagectl", :id, "--name", "SATA Controller", "--hostiocache", "on"]
+      vb.customize ["storageattach", :id, "--storagectl", "SATA Controller", "--port", "0", "--device", "0", "--nonrotational", "on", "--discard", "on"]
       vb.customize ["modifyvm", :id, "--nestedpaging", "on"]
       vb.customize ["modifyvm", :id, "--vtxvpid", "on"]
       vb.customize ["modifyvm", :id, "--natdnshostresolver1", "on"]
@@ -249,6 +251,7 @@ Vagrant.configure("2") do |config|
       vb.customize ["modifyvm", :id, "--paravirtprovider", is_darwin ? "default" : "kvm"]
       vb.customize ["modifyvm", :id, "--nictype1", "virtio"]
       vb.customize ["storagectl", :id, "--name", "SATA Controller", "--hostiocache", "on"]
+      vb.customize ["storageattach", :id, "--storagectl", "SATA Controller", "--port", "0", "--device", "0", "--nonrotational", "on", "--discard", "on"]
       vb.customize ["modifyvm", :id, "--nested-hw-virt", "on"] unless is_darwin
       vb.customize ["modifyvm", :id, "--nestedpaging", "on"]
       vb.customize ["modifyvm", :id, "--vtxvpid", "on"]

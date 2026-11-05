@@ -4,6 +4,7 @@ use colored::Colorize;
 mod box_mgr;
 mod cache;
 mod cli;
+mod compact;
 mod config;
 mod doctor;
 mod hardware;
@@ -135,6 +136,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Commands::CleanCache { subsystem } => {
             cache::clean_cache(subsystem.as_deref())?;
+        }
+        Commands::Compact { machine } => {
+            compact::execute_compact(&machine)?;
         }
         Commands::Ide(args) => {
             ide::run_ide(&args)?;

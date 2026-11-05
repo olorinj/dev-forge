@@ -221,3 +221,28 @@ config.vm.box = "olorinj/dev-forge-linux"
 config.vm.box_url = "https://raw.githubusercontent.com/olorinj/dev-forge/main/config/boxes/metadata-linux.json"
 ```
 
+---
+
+## 7. Control de crecimiento de discos y compactación (`compact`)
+
+Durante las sesiones de compilación, descarga de paquetes y pruebas automatizadas, los discos virtuales dinámicos crecen en el anfitrión acumulando bloques que el sistema de archivos del guest ya no utiliza.
+
+DevForge implementa una doble arquitectura para prevenir y corregir este crecimiento excesivo:
+
+1. **Soporte TRIM / SSD continuo (Vagrantfile):** Los controladores SATA de las máquinas configuran `--nonrotational on` y `--discard on`. En Linux, el servicio `fstrim.timer` comunica continuamente a VirtualBox los bloques liberados para su descarte.
+2. **Compactación y conversión bajo demanda (`dev-forge compact`):**
+   - **Arranque preventivo para limpieza:** Si la máquina está detenida, se arranca temporalmente para purgar cachés de compilación intermedias (`/tmp/cargo-target`, `/tmp/go-cache`, journals de systemd) y ejecutar descarte a ceros (`fstrim` en Linux, `sdelete` en Windows).
+   - **Conversión in-place de VMDK a VDI:** Si las máquinas existentes (`FORGE-LINUX`, `FORGE-WINDOWS`, `FORGE-RUNNER`) tienen discos en formato VMDK (habituales de boxes upstream), el orquestador los clona automáticamente a formato nativo VDI (`clonemedium`), reasocia el disco en la máquina y elimina el medio antiguo.
+   - **Compactación física:** Ejecuta `VBoxManage modifymedium <vdi> --compact` y reporta el espacio recuperado.
+   - **Preservación de estado de energía:** Si la VM estaba encendida al inicio, se vuelve a arrancar; si estaba apagada, se deja apagada.
+
+```bash
+# Compactar y reducir discos de todas las VMs configuradas
+dev-forge compact
+
+# Compactar una máquina específica
+dev-forge compact linux
+dev-forge compact windows
+dev-forge compact runner
+```
+

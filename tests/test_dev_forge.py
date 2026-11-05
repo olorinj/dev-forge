@@ -267,6 +267,23 @@ class TestDevForge(unittest.TestCase):
         self.assertIn("\n", combined)
         self.assertTrue(combined.startswith("Set-Location"))
 
+    def test_cli_compact_parser_and_normalization(self):
+        from dev_forge.cli import create_parser
+        from dev_forge.compact import normalize_machine_name
+
+        parser = create_parser()
+        # Default target
+        args = parser.parse_args(["compact"])
+        self.assertEqual(args.subcommand, "compact")
+        self.assertEqual(args.machine, "all")
+
+        # Specific target aliases
+        args_win = parser.parse_args(["compact", "windows"])
+        self.assertEqual(args_win.machine, "windows")
+        self.assertEqual(normalize_machine_name("windows"), "forge-windows")
+        self.assertEqual(normalize_machine_name("linux"), "forge-linux")
+        self.assertEqual(normalize_machine_name("runner"), "forge-runner")
+        self.assertIsNone(normalize_machine_name("unknown-vm"))
 
 
 if __name__ == "__main__":

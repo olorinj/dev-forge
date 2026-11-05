@@ -80,6 +80,13 @@ pub enum Commands {
         subsystem: Option<String>,
     },
 
+    /// Compact and shrink VM virtual disks to reclaim host disk space
+    Compact {
+        /// Specific VM to compact (forge-linux | forge-windows | forge-runner | all)
+        #[arg(default_value = "all")]
+        machine: String,
+    },
+
     /// Open VS Code Remote-SSH session inside VM with development profile
     Ide(IdeArgs),
 

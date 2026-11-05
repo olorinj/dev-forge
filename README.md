@@ -248,6 +248,8 @@ Audita automáticamente la virtualización por hardware (VT-x/AMD-V), memoria RA
 dev-forge doctor                     # Auditoría integral previa del host y las VMs
 dev-forge clean-cache                # Limpiar toda la caché persistente (~/.dev-forge/cache)
 dev-forge clean-cache -s cargo       # Limpiar solo la caché de un subsistema (cargo, go, pip, gradle, sccache)
+dev-forge compact                    # Compactar y reducir discos virtuales de todas las VMs (recupera espacio en host)
+dev-forge compact linux              # Compactar solo forge-linux (limpieza interna + zeroing + compactación)
 ```
 
 #### En Windows
@@ -255,6 +257,7 @@ dev-forge clean-cache -s cargo       # Limpiar solo la caché de un subsistema (
 .\bin\dev-forge.ps1 doctor
 .\bin\dev-forge.ps1 clean-cache
 .\bin\dev-forge.ps1 clean-cache -s cargo
+.\bin\dev-forge.ps1 compact
 ```
 
 ### 5. Configuración de entornos de desarrollo en VS Code (`ide`)
