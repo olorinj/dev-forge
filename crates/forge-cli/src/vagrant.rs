@@ -198,6 +198,69 @@ pub fn ensure_mutual_exclusion(target_machine: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn ensure_vdi_disk_format(machine: &str) -> Result<()> {
+    let vbox_name = match crate::compact::get_vbox_name(machine) {
+        Some(v) => v,
+        None => return Ok(()),
+    };
+
+    let (state, disk_path) = crate::compact::query_vm_state_and_disk(vbox_name);
+    let disk = match disk_path {
+        Some(d) => d,
+        None => return Ok(()),
+    };
+
+    let ext = disk
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if ext != "vmdk" {
+        return Ok(());
+    }
+
+    log_info(&format!(
+        "[{}] Detectado disco base en formato VMDK ({}). Migrando automáticamente a formato nativo VDI...",
+        machine,
+        disk.display()
+    ));
+
+    let was_running = state.as_deref() == Some("running");
+    if was_running {
+        log_info(&format!(
+            "[{}] Apagando temporalmente para migración de disco...",
+            machine
+        ));
+        cmd_halt(Some(machine), true)?;
+    }
+
+    match crate::compact::convert_vmdk_to_vdi(vbox_name, &disk, None) {
+        Ok(new_vdi) => {
+            log_ok(&format!(
+                "[{}] Disco migrado exitosamente a VDI ({})",
+                machine,
+                new_vdi.display()
+            ));
+        }
+        Err(e) => {
+            log_warn(&format!(
+                "[{}] No se pudo completar la migración automática a VDI: {:#}. Se continuará con VMDK.",
+                machine, e
+            ));
+        }
+    }
+
+    if was_running {
+        log_info(&format!(
+            "[{}] Restaurando estado y arrancando máquina virtual...",
+            machine
+        ));
+        let _ = run_vagrant_streaming(&["up", machine], &[]);
+    }
+
+    Ok(())
+}
+
 pub fn cmd_up(machine: &str, provision: bool) -> Result<()> {
     crate::config::load_host_profile()?;
     ensure_mutual_exclusion(machine)?;
@@ -209,6 +272,7 @@ pub fn cmd_up(machine: &str, provision: bool) -> Result<()> {
     let success = run_vagrant_streaming(&args, &[])?;
     if success {
         log_ok(&format!("Maquina '{}' levantada con exito.", machine));
+        let _ = ensure_vdi_disk_format(machine);
     } else {
         log_err(&format!("Error al levantar la maquina '{}'.", machine));
         anyhow::bail!("Fallo vagrant up");

@@ -303,7 +303,15 @@ class TestDevForge(unittest.TestCase):
         self.assertGreaterEqual(freed, 0)
 
     def test_storage_speed_tiering(self):
-        from dev_forge.storage import get_drive_speed_tier, is_system_mount
+        from dev_forge.storage import get_drive_speed_tier, is_system_mount, is_network_filesystem
+
+        self.assertTrue(is_network_filesystem("cifs", "/mnt/familia"))
+        self.assertTrue(is_network_filesystem("smbfs", "/Volumes/share"))
+        self.assertTrue(is_network_filesystem("nfs", "/mnt/nfs_share"))
+        self.assertTrue(is_network_filesystem("fuse.sshfs", "/home/user/remote"))
+        self.assertFalse(is_network_filesystem("ext4", "/mnt/data"))
+        self.assertFalse(is_network_filesystem("btrfs", "/"))
+        self.assertFalse(is_network_filesystem("ntfs", "/run/media/user/WD"))
 
         nvme = get_drive_speed_tier("nvme", False, "/dev/nvme0n1p1")
         ssd = get_drive_speed_tier("sata", False, "/dev/sda1")

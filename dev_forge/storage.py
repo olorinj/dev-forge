@@ -30,6 +30,33 @@ SYSTEM_MOUNTS = {
     "/snap",
 }
 
+# Known network filesystems
+NETWORK_FILESYSTEMS = {
+    "cifs",
+    "smb",
+    "smb3",
+    "smbfs",
+    "nfs",
+    "nfs4",
+    "sshfs",
+    "fuse.sshfs",
+    "davfs",
+    "fuse.davfs",
+    "afs",
+}
+
+
+def is_network_filesystem(fstype: str, mount_point: str) -> bool:
+    """Check if filesystem is a remote/network mount (CIFS, NFS, SSHFS, etc.)."""
+    fs_lower = (fstype or "").strip().lower()
+    if fs_lower in NETWORK_FILESYSTEMS:
+        return True
+    m_lower = (mount_point or "").strip().lower()
+    for net_fs in ("cifs", "smb", "nfs", "sshfs", "davfs"):
+        if f".{net_fs}" in fs_lower or net_fs in fs_lower:
+            return True
+    return False
+
 
 def is_system_mount(path_str: str) -> bool:
     """Check if path is a virtual filesystem or critical system root to ignore.
@@ -81,6 +108,8 @@ class StorageCandidate:
     is_rotational: bool
     transport: str  # e.g., 'nvme', 'sata', 'mmc', 'usb', 'unknown'
     speed_tier: int  # 100=NVMe, 80=SSD SATA, 60=MMC, 30=HDD/USB, 10=Fallback
+    is_network: bool = False
+    fstype: str = ""
 
 
 def get_drive_speed_tier(transport: str, is_rotational: bool, path_str: str) -> int:
@@ -165,6 +194,7 @@ def inspect_linux_storage() -> List[StorageCandidate]:
         mount = node.get("mountpoint")
         avail = node.get("fsavail")
         path_name = node.get("path") or node.get("name") or ""
+        fstype = node.get("fstype") or ""
 
         if mount and avail is not None and avail > 0:
             m_path = Path(mount)
@@ -175,6 +205,7 @@ def inspect_linux_storage() -> List[StorageCandidate]:
                     real_avail = st.f_bavail * st.f_frsize
                     real_tran = detect_device_transport(path_name, tran)
                     tier = get_drive_speed_tier(real_tran, rota, path_name)
+                    is_net = is_network_filesystem(fstype, mount)
                     candidates.append(
                         StorageCandidate(
                             mount_point=m_path,
@@ -182,6 +213,8 @@ def inspect_linux_storage() -> List[StorageCandidate]:
                             is_rotational=rota,
                             transport=real_tran,
                             speed_tier=tier,
+                            is_network=is_net,
+                            fstype=fstype,
                         )
                     )
                 except Exception:
@@ -255,6 +288,19 @@ def inspect_generic_storage() -> List[StorageCandidate]:
             if resolved in seen_mounts:
                 continue
             seen_mounts.add(resolved)
+            # Check filesystem type if possible via /proc/mounts
+            fstype = ""
+            try:
+                if Path("/proc/mounts").exists():
+                    with open("/proc/mounts", "r", encoding="utf-8") as f:
+                        for line in f:
+                            parts = line.split()
+                            if len(parts) >= 3 and parts[1] == str(p):
+                                fstype = parts[2]
+                                break
+            except Exception:
+                pass
+            is_net = is_network_filesystem(fstype, str(p))
             candidates.append(
                 StorageCandidate(
                     mount_point=p,
@@ -262,6 +308,8 @@ def inspect_generic_storage() -> List[StorageCandidate]:
                     is_rotational=False,
                     transport="unknown",
                     speed_tier=50,
+                    is_network=is_net,
+                    fstype=fstype,
                 )
             )
         except Exception:
@@ -347,10 +395,14 @@ def select_fastest_staging_dir(
         candidates = get_all_storage_candidates()
         valid_candidates = [c for c in candidates if c.available_bytes >= safety_margin]
 
-        if valid_candidates:
+        # Prioritize local storage over network filesystems
+        local_valid = [c for c in valid_candidates if not c.is_network]
+        network_valid = [c for c in valid_candidates if c.is_network]
+
+        if local_valid:
             # Sort descending by speed_tier first, then available_bytes
-            valid_candidates.sort(key=lambda c: (c.speed_tier, c.available_bytes), reverse=True)
-            best = valid_candidates[0]
+            local_valid.sort(key=lambda c: (c.speed_tier, c.available_bytes), reverse=True)
+            best = local_valid[0]
 
             log_info(
                 f"Unidad óptima seleccionada: {best.mount_point} "
@@ -364,6 +416,35 @@ def select_fastest_staging_dir(
                 return staging_path
             except Exception:
                 return best.mount_point
+
+        # If no local storage has space, but there are network filesystems with sufficient capacity:
+        if network_valid:
+            network_valid.sort(key=lambda c: c.available_bytes, reverse=True)
+            net_best = network_valid[0]
+            req_gb = safety_margin / (1024**3)
+            avail_gb = net_best.available_bytes / (1024**3)
+
+            print("\n" + "=" * 64)
+            log_warn(
+                f"No hay suficiente espacio en unidades locales ({req_gb:.2f} GB requeridos).\n"
+                f"Se ha detectado la unidad de red '{net_best.mount_point}' "
+                f"({net_best.fstype or 'red'}, {avail_gb:.2f} GB disponibles)."
+            )
+            print("=" * 64)
+            try:
+                net_ans = input(">> ¿Desea realizar la operación de staging en esta ubicación de red? (s/N): ").strip()
+            except (EOFError, KeyboardInterrupt):
+                log_err("Operación cancelada por el usuario.")
+                sys.exit(1)
+
+            if net_ans.lower() in ("s", "si", "y", "yes"):
+                log_info(f"Utilizando unidad de red confirmada por el usuario: {net_best.mount_point}")
+                staging_path = net_best.mount_point / ".dev-forge-staging"
+                try:
+                    staging_path.mkdir(parents=True, exist_ok=True)
+                    return staging_path
+                except Exception:
+                    return net_best.mount_point
 
         # If not enough space on first attempt, run emergency cache purge
         if first_attempt:

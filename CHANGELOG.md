@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Creación por defecto de discos VDI y migración automática en `dev-forge up`**:
+  - Detección automática del formato de disco al crear/levantar máquinas virtuales (`FORGE-*`).
+  - Si la máquina virtual es creada desde una base box estándar en formato `.vmdk`, `dev-forge` migra de forma transparente el medio a formato nativo `.vdi` y lo reasocia al controlador SATA, garantizando compatibilidad total con compactación y optimización desde el primer día.
+- **Detección inteligente y fallback interactivo de unidades de red en staging**:
+  - Identificación explícita de sistemas de archivos de red (`cifs`, `smbfs`, `nfs`, `sshfs`, `davfs`, `afs`) en Rust y Python.
+  - Exclusión de unidades de red de la selección primaria automática en favor del almacenamiento local (NVMe > SSD > USB).
+  - Fallback interactivo si no existe suficiente espacio en almacenamiento local pero hay una unidad de red montada con espacio: el sistema alerta al usuario y le solicita confirmación antes de usarla.
 - **Control de Crecimiento y Compactación de Discos Virtuales (`dev-forge compact`)**:
   - Implementación con paridad dual en Python (`dev_forge.compact`) y Rust (`crates/forge-cli/src/compact.rs`) del nuevo subcomando `dev-forge compact [forge-linux | forge-windows | forge-runner | all]`.
   - Configuración preventiva continua de soporte TRIM/Discard y SSD en VirtualBox (`--nonrotational on` y `--discard on`) en el controlador SATA de `Vagrantfile` para todas las VMs.

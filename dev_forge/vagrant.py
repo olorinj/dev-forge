@@ -166,6 +166,46 @@ def cmd_status() -> None:
     run_vagrant_streaming(["status"])
 
 
+def ensure_vdi_disk_format(machine: str) -> None:
+    """Ensure that the VM's main virtual disk is in native VDI format, migrating from VMDK if needed."""
+    try:
+        from dev_forge.compact import convert_vmdk_to_vdi, get_vbox_name, query_vm_state_and_disk
+    except ImportError:
+        return
+
+    vbox_name = get_vbox_name(machine)
+    if not vbox_name:
+        return
+
+    state, disk_path = query_vm_state_and_disk(vbox_name)
+    if not disk_path:
+        return
+
+    if disk_path.suffix.lower() != ".vmdk":
+        return
+
+    log_info(
+        f"[{machine}] Detectado disco base en formato VMDK ({disk_path.name}). "
+        "Migrando automáticamente a formato nativo VDI..."
+    )
+
+    was_running = state == "running"
+    if was_running:
+        log_info(f"[{machine}] Apagando temporalmente para migración de disco...")
+        cmd_halt(machine, force=True)
+
+    try:
+        new_vdi = convert_vmdk_to_vdi(vbox_name, disk_path)
+        if new_vdi:
+            log_ok(f"[{machine}] Disco migrado exitosamente a VDI ({new_vdi.name})")
+    except Exception as e:
+        log_warn(f"[{machine}] No se pudo completar la migración automática a VDI: {e}. Se continuará con VMDK.")
+
+    if was_running:
+        log_info(f"[{machine}] Restaurando estado y arrancando máquina virtual...")
+        run_vagrant_streaming(["up", machine])
+
+
 def cmd_up(machine: str, provision: bool) -> None:
     """Boot a specific virtual machine."""
     ensure_mutual_exclusion(machine)
@@ -174,6 +214,7 @@ def cmd_up(machine: str, provision: bool) -> None:
     if provision:
         args.append("--provision")
     run_vagrant_streaming(args)
+    ensure_vdi_disk_format(machine)
 
 
 def cmd_halt(machine: Optional[str], force: bool) -> None:

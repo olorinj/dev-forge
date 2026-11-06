@@ -10,12 +10,45 @@ const SYSTEM_MOUNTS: &[&str] = &[
     "/run", "/sbin", "/sys", "/usr", "/snap",
 ];
 
+const NETWORK_FILESYSTEMS: &[&str] = &[
+    "cifs",
+    "smb",
+    "smb3",
+    "smbfs",
+    "nfs",
+    "nfs4",
+    "sshfs",
+    "fuse.sshfs",
+    "davfs",
+    "fuse.davfs",
+    "afs",
+];
+
+pub fn is_network_filesystem(fstype: &str, mount_point: &str) -> bool {
+    let fs_lower = fstype.trim().to_lowercase();
+    if NETWORK_FILESYSTEMS.contains(&fs_lower.as_str()) {
+        return true;
+    }
+    let m_lower = mount_point.trim().to_lowercase();
+    for &net_fs in &["cifs", "smb", "nfs", "sshfs", "davfs"] {
+        if fs_lower.contains(&format!(".{}", net_fs))
+            || fs_lower.contains(net_fs)
+            || m_lower.contains(&format!("/{}", net_fs))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 #[derive(Debug, Clone)]
 pub struct StorageCandidate {
     pub mount_point: PathBuf,
     pub available_bytes: u64,
     pub transport: String,
     pub speed_tier: u8,
+    pub is_network: bool,
+    pub fstype: String,
 }
 
 pub fn is_system_mount(mount_str: &str) -> bool {
@@ -190,6 +223,7 @@ fn inspect_linux_storage() -> Vec<StorageCandidate> {
         let mut rota = false;
         let mut tran = String::new();
         let mut path_name = String::new();
+        let mut fstype = String::new();
 
         for (k, v) in parse_lsblk_pairs(line) {
             match k {
@@ -198,6 +232,7 @@ fn inspect_linux_storage() -> Vec<StorageCandidate> {
                 "ROTA" => rota = v == "1",
                 "TRAN" => tran = v.to_string(),
                 "PATH" | "NAME" => path_name = v.to_string(),
+                "FSTYPE" => fstype = v.to_string(),
                 _ => {}
             }
         }
@@ -207,11 +242,14 @@ fn inspect_linux_storage() -> Vec<StorageCandidate> {
             if !is_system_mount(&mount) && mount_path.is_dir() && is_user_writable(mount_path) {
                 let real_tran = detect_device_transport(&path_name, &tran);
                 let tier = get_drive_speed_tier(&real_tran, rota, &path_name);
+                let is_net = is_network_filesystem(&fstype, &mount);
                 candidates.push(StorageCandidate {
                     mount_point: PathBuf::from(mount),
                     available_bytes: avail,
                     transport: real_tran,
                     speed_tier: tier,
+                    is_network: is_net,
+                    fstype: fstype.clone(),
                 });
             }
         }
@@ -234,6 +272,8 @@ fn inspect_linux_storage() -> Vec<StorageCandidate> {
                         available_bytes: avail,
                         transport: tran.to_string(),
                         speed_tier: 80,
+                        is_network: false,
+                        fstype: "ext4".to_string(),
                     });
                     break;
                 }
@@ -265,11 +305,15 @@ fn inspect_generic_storage() -> Vec<StorageCandidate> {
                     };
                 let is_rotational = disk.is_removable() || tran_to_use == "usb";
                 let tier = get_drive_speed_tier(&tran_to_use, is_rotational, &dev_name);
+                let fstype_str = disk.file_system().to_string_lossy();
+                let is_net = is_network_filesystem(&fstype_str, &mount_str);
                 candidates.push(StorageCandidate {
                     mount_point: mount.to_path_buf(),
                     available_bytes: avail,
                     transport: tran_to_use,
                     speed_tier: tier,
+                    is_network: is_net,
+                    fstype: fstype_str.to_string(),
                 });
             }
         }
@@ -375,19 +419,31 @@ pub fn select_fastest_staging_dir(
     let mut first_attempt = true;
     loop {
         let candidates = get_storage_candidates();
-        let mut valid_candidates: Vec<StorageCandidate> = candidates
+        let valid_candidates: Vec<StorageCandidate> = candidates
             .into_iter()
             .filter(|c| c.available_bytes >= safety_margin && is_user_writable(&c.mount_point))
             .collect();
 
-        if !valid_candidates.is_empty() {
-            valid_candidates.sort_by(|a, b| {
+        let mut local_valid: Vec<StorageCandidate> = valid_candidates
+            .iter()
+            .filter(|c| !c.is_network)
+            .cloned()
+            .collect();
+
+        let mut network_valid: Vec<StorageCandidate> = valid_candidates
+            .iter()
+            .filter(|c| c.is_network)
+            .cloned()
+            .collect();
+
+        if !local_valid.is_empty() {
+            local_valid.sort_by(|a, b| {
                 b.speed_tier
                     .cmp(&a.speed_tier)
                     .then_with(|| b.available_bytes.cmp(&a.available_bytes))
             });
 
-            let best = &valid_candidates[0];
+            let best = &local_valid[0];
             log_info(&format!(
                 "Unidad óptima seleccionada: {} [Tipo: {}, Tier: {}, Libre: {:.2} GB]",
                 best.mount_point.display(),
@@ -401,6 +457,44 @@ pub fn select_fastest_staging_dir(
                 return Ok(staging_path);
             }
             return Ok(best.mount_point.clone());
+        }
+
+        // If no local drive has space, but there is a network drive with enough space:
+        if !network_valid.is_empty() {
+            network_valid.sort_by_key(|a| std::cmp::Reverse(a.available_bytes));
+            let net_best = &network_valid[0];
+            let req_gb = safety_margin as f64 / (1024.0 * 1024.0 * 1024.0);
+            let avail_gb = net_best.available_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+
+            eprintln!("\n{}", "=".repeat(64));
+            log_warn(&format!(
+                "No hay suficiente espacio en unidades locales ({:.2} GB requeridos).\nSe ha detectado la unidad de red '{}' ({}, {:.2} GB disponibles).",
+                req_gb,
+                net_best.mount_point.display(),
+                if net_best.fstype.is_empty() { "red" } else { &net_best.fstype },
+                avail_gb
+            ));
+            eprintln!("{}", "=".repeat(64));
+            eprint!(">> ¿Desea realizar la operación de staging en esta ubicación de red? (s/N): ");
+            let _ = io::stderr().flush();
+
+            let mut net_input = String::new();
+            if io::stdin().read_line(&mut net_input).is_ok() {
+                let answer = net_input.trim().to_lowercase();
+                if answer == "s" || answer == "si" || answer == "y" || answer == "yes" {
+                    log_info(&format!(
+                        "Utilizando unidad de red confirmada por el usuario: {}",
+                        net_best.mount_point.display()
+                    ));
+                    let staging_path = net_best.mount_point.join(".dev-forge-staging");
+                    if std::fs::create_dir_all(&staging_path).is_ok()
+                        && is_user_writable(&staging_path)
+                    {
+                        return Ok(staging_path);
+                    }
+                    return Ok(net_best.mount_point.clone());
+                }
+            }
         }
 
         if first_attempt {
@@ -459,6 +553,20 @@ mod tests {
         assert!(usb_ssd > mmc);
         assert!(mmc > hdd);
         assert!(hdd > usb_hdd);
+    }
+
+    #[test]
+    fn test_is_network_filesystem() {
+        assert!(is_network_filesystem("cifs", "/mnt/familia"));
+        assert!(is_network_filesystem("smbfs", "/Volumes/share"));
+        assert!(is_network_filesystem("nfs", "/mnt/nfs_share"));
+        assert!(is_network_filesystem("fuse.sshfs", "/home/user/remote"));
+        assert!(is_network_filesystem("davfs", "/media/webdav"));
+
+        assert!(!is_network_filesystem("ext4", "/mnt/data"));
+        assert!(!is_network_filesystem("btrfs", "/"));
+        assert!(!is_network_filesystem("ntfs", "/run/media/user/WD"));
+        assert!(!is_network_filesystem("vfat", "/boot/efi"));
     }
 
     #[test]

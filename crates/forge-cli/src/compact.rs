@@ -20,7 +20,7 @@ fn normalize_machine_name(machine: &str) -> Option<&'static str> {
     }
 }
 
-fn get_vbox_name(canonical: &str) -> Option<&'static str> {
+pub fn get_vbox_name(canonical: &str) -> Option<&'static str> {
     for (m, vb) in VBOX_NAMES {
         if m == canonical {
             return Some(vb);
@@ -29,7 +29,7 @@ fn get_vbox_name(canonical: &str) -> Option<&'static str> {
     None
 }
 
-fn get_vboxmanage_cmd() -> Option<String> {
+pub fn get_vboxmanage_cmd() -> Option<String> {
     for candidate in &["VBoxManage", "vboxmanage", "VBoxManage.exe"] {
         if let Ok(output) = Command::new(candidate).arg("--version").output() {
             if output.status.success() {
@@ -52,7 +52,7 @@ fn get_vboxmanage_cmd() -> Option<String> {
     None
 }
 
-fn query_vm_state_and_disk(vbox_name: &str) -> (Option<String>, Option<PathBuf>) {
+pub fn query_vm_state_and_disk(vbox_name: &str) -> (Option<String>, Option<PathBuf>) {
     let vbox_cmd = match get_vboxmanage_cmd() {
         Some(c) => c,
         None => return (None, None),
@@ -116,7 +116,7 @@ fn clean_guest_storage(machine: &str) -> bool {
     }
 }
 
-fn convert_vmdk_to_vdi(
+pub fn convert_vmdk_to_vdi(
     vbox_name: &str,
     vmdk_path: &Path,
     explicit_staging: Option<&Path>,
