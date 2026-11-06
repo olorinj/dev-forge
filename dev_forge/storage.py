@@ -33,17 +33,13 @@ SYSTEM_MOUNTS = {
 
 def is_system_mount(path_str: str) -> bool:
     """Check if path is a virtual filesystem or critical system root to ignore.
-    
+
     Explicitly admits removable user storage locations like /run/media/ or /media/.
     """
     clean = path_str.rstrip("/")
-    if (
-        clean.startswith("/run/media/")
-        or clean.startswith("/media/")
-        or clean.startswith("/Volumes/")
-        or clean.startswith("/mnt/")
-    ):
-        return False
+    for wl in ("/run/media", "/media", "/Volumes", "/mnt"):
+        if clean == wl or clean.startswith(f"{wl}/"):
+            return False
     for sys_m in SYSTEM_MOUNTS:
         if clean == sys_m or clean.startswith(f"{sys_m}/"):
             return True
@@ -95,6 +91,8 @@ def get_drive_speed_tier(transport: str, is_rotational: bool, path_str: str) -> 
     if tran_lower == "nvme" or "nvme" in path_lower:
         return 100
     if not is_rotational:
+        if tran_lower == "usb" or "usb" in path_lower:
+            return 70  # External USB SSD
         if tran_lower == "mmc" or "mmcblk" in path_lower:
             return 60
         return 80  # Solid State Drive (SATA/SCSI/eSATA)

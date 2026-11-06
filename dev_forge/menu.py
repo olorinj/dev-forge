@@ -107,10 +107,10 @@ def prompt_menu(args: Any) -> None:
     # 3. Packaging format
     if not getattr(args, "package", None):
         print("\n\033[1;33m? [3/4] Seleccione el formato de salida / empaquetado:\033[0m")
-        print("  [1] Binarios directos + Paquetes/Instaladores (AppImage, deb, rpm, MSI, Inno, DMG) \033[2m[Predeterminado]\033[0m")
-        print("  [2] Solo binarios directos (Canónico + Versionado, sin bundles)")
+        print("  [1] Binarios directos + paquetes e instaladores (AppImage, deb, rpm, MSI, Inno, DMG) \033[2m[Predeterminado]\033[0m")
+        print("  [2] Solo binarios directos (canónico + versionado, sin bundles)")
         print("  [3] Solo paquetes e instaladores")
-        print("  [4] Binario único puro (Solo ejecutable con versión explícita, sin bundles)")
+        print("  [4] Binario único puro (solo ejecutable con versión explícita, sin bundles)")
         try:
             choice = input("\033[1mOpción [1-4] (Intro para opción 1): \033[0m").strip()
         except (EOFError, KeyboardInterrupt):

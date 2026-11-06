@@ -26,9 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Detección de Unidades Externas y Rutas con Espacios en Storage Tiering**:
-  - Corrección del filtrado de rutas de sistema (`SYSTEM_MOUNTS`): adición de regla de admisión explícita para puntos de montaje de usuario en `/run/media/`, `/media/`, `/Volumes/` y `/mnt/`, evitando que unidades USB automontadas por systemd/udisks2 fueran descartadas como directorios de sistema.
+  - Corrección del filtrado de rutas de sistema (`SYSTEM_MOUNTS`): adición de regla de admisión explícita para puntos de montaje de usuario y rutas base en `/run/media`, `/media`, `/Volumes` y `/mnt`, evitando que unidades USB automontadas por systemd/udisks2 fueran descartadas como directorios de sistema.
   - Corrección del parser de pares clave-valor de `lsblk` en Rust (`crates/forge-cli/src/storage.rs`) para procesar correctamente cadenas delimitadas por comillas con espacios en la ruta (ej. `/run/media/olorinj/WD Elements AE`).
-  - Detección precisa de transporte de bus USB en Linux mediante inspección sysfs (`/sys/block/<disco_base>`) cuando las particiones individuales omiten el atributo `TRAN`.
+  - Detección precisa de transporte de bus USB en Linux mediante inspección sysfs (`/sys/block/<disco_base>`), pasando el identificador de dispositivo de bloque real (`disk.name()`) en Rust.
+  - Incorporación del nivel de velocidad Tier 70 para unidades de estado sólido externas conectadas por USB (USB SSD), diferenciándolas de discos duros mecánicos externos (Tier 20).
+  - Emisión de avisos informativos de progreso durante el copiado cross-filesystem de imágenes VDI de gran tamaño entre unidades físicas distintas.
   - Discriminación estricta de puntos de montaje genuinos mediante `os.path.ismount` en Python y `sysinfo::Disks` en Rust.
 
 ### Changed

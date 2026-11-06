@@ -179,7 +179,14 @@ def convert_vmdk_to_vdi(vbox_name: str, vmdk_path: Path, explicit_staging: Optio
             _, _, free_orig = shutil.disk_usage(orig_parent)
             if free_orig >= int(vdi_size * 1.1):
                 target_dest = orig_parent / staged_vdi_path.name
-                log_info(f"[{vbox_name}] Trasladando VDI compactado de vuelta a la carpeta de la VM ({target_dest.name})...")
+                log_info(
+                    f"[{vbox_name}] Trasladando VDI compactado ({vdi_size / (1024**3):.2f} GB) "
+                    f"de vuelta a la carpeta de la VM ({target_dest.name})..."
+                )
+                log_info(
+                    f"[{vbox_name}] Copiando VDI entre unidades de almacenamiento "
+                    f"(esto puede tardar unos minutos según la velocidad del bus)..."
+                )
                 shutil.move(str(staged_vdi_path), str(target_dest))
                 final_vdi_path = target_dest
                 # Clean up staging dir if empty

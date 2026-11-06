@@ -307,20 +307,25 @@ class TestDevForge(unittest.TestCase):
 
         nvme = get_drive_speed_tier("nvme", False, "/dev/nvme0n1p1")
         ssd = get_drive_speed_tier("sata", False, "/dev/sda1")
+        usb_ssd = get_drive_speed_tier("usb", False, "/dev/sdd1")
         mmc = get_drive_speed_tier("mmc", False, "/dev/mmcblk0p1")
         hdd = get_drive_speed_tier("sata", True, "/dev/sdb1")
         usb_hdd = get_drive_speed_tier("usb", True, "/dev/sdc1")
 
         self.assertGreater(nvme, ssd)
-        self.assertGreater(ssd, mmc)
+        self.assertGreater(ssd, usb_ssd)
+        self.assertGreater(usb_ssd, mmc)
         self.assertGreater(mmc, hdd)
         self.assertGreater(hdd, usb_hdd)
 
         # External media whitelist
         self.assertFalse(is_system_mount("/run/media/olorinj/WD Elements AE"))
+        self.assertFalse(is_system_mount("/run/media"))
         self.assertFalse(is_system_mount("/media/user/external-disk"))
+        self.assertFalse(is_system_mount("/media"))
         self.assertFalse(is_system_mount("/Volumes/Backup"))
         self.assertFalse(is_system_mount("/mnt/data"))
+        self.assertFalse(is_system_mount("/mnt"))
 
         # Critical system mounts
         self.assertTrue(is_system_mount("/bin"))

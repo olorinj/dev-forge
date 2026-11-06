@@ -157,10 +157,10 @@ pub fn prompt_menu(args: &mut BuildArgs) -> io::Result<()> {
                 .yellow()
                 .bold()
         );
-        println!("  [1] Binarios directos + Paquetes/Instaladores (AppImage, deb, rpm, MSI, Inno, DMG) {}", "[Predeterminado]".dimmed());
-        println!("  [2] Solo binarios directos (Canónico + Versionado, sin bundles)");
+        println!("  [1] Binarios directos + paquetes e instaladores (AppImage, deb, rpm, MSI, Inno, DMG) {}", "[Predeterminado]".dimmed());
+        println!("  [2] Solo binarios directos (canónico + versionado, sin bundles)");
         println!("  [3] Solo paquetes e instaladores");
-        println!("  [4] Binario único puro (Solo ejecutable con versión explícita, sin bundles)");
+        println!("  [4] Binario único puro (solo ejecutable con versión explícita, sin bundles)");
         print!("{}", "Opción [1-4] (Intro para opción 1): ".bold());
         io::stdout().flush()?;
 

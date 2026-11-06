@@ -200,9 +200,14 @@ fn convert_vmdk_to_vdi(
         if orig_free >= (vdi_size as f64 * 1.1) as u64 {
             let target_path = orig_parent.join(final_vdi.file_name().unwrap_or_default());
             log_info(&format!(
-                "[{}] Trasladando VDI compactado de vuelta a la carpeta original ({})...",
+                "[{}] Trasladando VDI compactado ({:.2} GB) de vuelta a la carpeta original ({})...",
                 vbox_name,
+                vdi_size as f64 / (1024.0 * 1024.0 * 1024.0),
                 target_path.display()
+            ));
+            log_info(&format!(
+                "[{}] Copiando VDI entre unidades de almacenamiento (esto puede tardar unos minutos según la velocidad del bus)...",
+                vbox_name
             ));
             if std::fs::rename(&final_vdi, &target_path).is_ok()
                 || (std::fs::copy(&final_vdi, &target_path).is_ok()

@@ -20,12 +20,11 @@ pub struct StorageCandidate {
 
 pub fn is_system_mount(mount_str: &str) -> bool {
     let clean = mount_str.trim_end_matches('/');
-    if clean.starts_with("/run/media/")
-        || clean.starts_with("/media/")
-        || clean.starts_with("/Volumes/")
-        || clean.starts_with("/mnt/")
-    {
-        return false;
+    const WHITELIST: &[&str] = &["/run/media", "/media", "/Volumes", "/mnt"];
+    for &wl in WHITELIST {
+        if clean == wl || clean.starts_with(&format!("{}/", wl)) {
+            return false;
+        }
     }
     for &sys_m in SYSTEM_MOUNTS {
         if clean == sys_m || clean.starts_with(&format!("{}/", sys_m)) {
@@ -43,6 +42,9 @@ pub fn get_drive_speed_tier(transport: &str, is_rotational: bool, path_str: &str
         return 100;
     }
     if !is_rotational {
+        if tran_lower == "usb" || path_lower.contains("usb") {
+            return 70; // External USB SSD
+        }
         if tran_lower == "mmc" || path_lower.contains("mmcblk") {
             return 60;
         }
@@ -253,14 +255,20 @@ fn inspect_generic_storage() -> Vec<StorageCandidate> {
         if !is_system_mount(&mount_str) && mount.is_dir() && is_user_writable(mount) {
             let avail = disk.available_space();
             if avail > 0 {
-                let path_str = mount_str.to_string();
-                let real_tran = detect_device_transport(&path_str, "");
-                let is_rotational = disk.is_removable() || real_tran == "usb";
-                let tier = get_drive_speed_tier(&real_tran, is_rotational, &path_str);
+                let dev_name = disk.name().to_string_lossy();
+                let real_tran = detect_device_transport(&dev_name, "");
+                let tran_to_use =
+                    if real_tran.is_empty() && mount_str.to_lowercase().contains("usb") {
+                        "usb".to_string()
+                    } else {
+                        real_tran
+                    };
+                let is_rotational = disk.is_removable() || tran_to_use == "usb";
+                let tier = get_drive_speed_tier(&tran_to_use, is_rotational, &dev_name);
                 candidates.push(StorageCandidate {
                     mount_point: mount.to_path_buf(),
                     available_bytes: avail,
-                    transport: real_tran,
+                    transport: tran_to_use,
                     speed_tier: tier,
                 });
             }
@@ -441,12 +449,14 @@ mod tests {
     fn test_drive_speed_tiering() {
         let nvme = get_drive_speed_tier("nvme", false, "/dev/nvme0n1p1");
         let ssd = get_drive_speed_tier("sata", false, "/dev/sda1");
+        let usb_ssd = get_drive_speed_tier("usb", false, "/dev/sdd1");
         let mmc = get_drive_speed_tier("mmc", false, "/dev/mmcblk0p1");
         let hdd = get_drive_speed_tier("sata", true, "/dev/sdb1");
         let usb_hdd = get_drive_speed_tier("usb", true, "/dev/sdc1");
 
         assert!(nvme > ssd);
-        assert!(ssd > mmc);
+        assert!(ssd > usb_ssd);
+        assert!(usb_ssd > mmc);
         assert!(mmc > hdd);
         assert!(hdd > usb_hdd);
     }
@@ -456,9 +466,12 @@ mod tests {
         // Removable external user mounts must NOT be blocked
         assert!(!is_system_mount("/run/media/olorinj/WD Elements AE"));
         assert!(!is_system_mount("/run/media/user/backup"));
+        assert!(!is_system_mount("/run/media"));
         assert!(!is_system_mount("/media/olorinj/USB-DRIVE"));
+        assert!(!is_system_mount("/media"));
         assert!(!is_system_mount("/Volumes/ExternalSSD"));
         assert!(!is_system_mount("/mnt/data"));
+        assert!(!is_system_mount("/mnt"));
 
         // Critical system mounts must be blocked
         assert!(is_system_mount("/bin"));
