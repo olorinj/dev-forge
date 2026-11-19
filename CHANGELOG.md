@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Arquitectura CLI-First con Shim Launcher y Symlinks (Patrón Dual-Binary Launcher)**:
+  - Reestructuración modular en Cargo Workspace multi-crate:
+    - `crates/forge-shim`: Genera el binario raíz ultraligero `dev-forge` (< 500 KB, tiempo de arranque casi instantáneo y cero dependencias pesadas).
+    - `crates/forge-cli`: Genera el binario CLI puro `dev-forge-cli` sin librerías gráficas ni dependencias de WebKit/GTK.
+    - `crates/forge-gui`: Genera el binario de interfaz de escritorio `dev-forge-gui` modular y desacoplado (Tauri v2 / Wry).
+  - Lanzador inteligente en `dev-forge`:
+    - Enrutamiento transparente a `dev-forge-cli "$@"` ante cualquier subcomando (`box`, `build`, `compact`, `doctor`, `ide`, `menu`, `run`, `status`, `tune`, `up`, `halt`, `--help`, etc.).
+    - Soporte para flags explícitos `--gui` (fuerza interfaz de escritorio) y `--cli` (fuerza interfaz de terminal).
+    - Detección de entorno gráfico (`$DISPLAY`, `$WAYLAND_DISPLAY`, Windows/macOS): si se invoca sin argumentos en un entorno con pantalla, lanza `dev-forge-gui` si está instalado (con fallback amigable al CLI si no se ha compilado la GUI).
+    - Detección de TTY: si se invoca sin argumentos en terminal interactivo sin entorno gráfico, lanza el menú interactivo TUI (`dev-forge-cli menu`), o `--help` si no es un terminal interactivo.
+  - Subcomando `gui` en el CLI (`dev-forge-cli gui` y `dev-forge gui`) para lanzar la interfaz de escritorio desde el terminal.
+  - Subcomando `menu` en el CLI (`dev-forge-cli menu`) para invocar directamente el selector TUI interactivo.
+  - Actualización de los instaladores `install.sh` e `install.ps1` para desplegar y enlazar los tres binarios (`dev-forge`, `dev-forge-cli` y `dev-forge-gui`) con creación de symlinks en `~/.local/bin/` y `/usr/local/bin/`.
+  - Desacoplamiento de CI/CD en `.github/workflows/release.yml`: job `build-cli` hermético y rápido para el CLI y Shim por defecto, y job independiente `build-gui` con paquetes del sistema para la GUI.
+
 - **Creación por defecto de discos VDI y migración automática en `dev-forge up`**:
   - Detección automática del formato de disco al crear/levantar máquinas virtuales (`FORGE-*`).
   - Si la máquina virtual es creada desde una base box estándar en formato `.vmdk`, `dev-forge` migra de forma transparente el medio a formato nativo `.vdi` y lo reasocia al controlador SATA, garantizando compatibilidad total con compactación y optimización desde el primer día.

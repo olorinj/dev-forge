@@ -34,29 +34,34 @@ $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\dev-forge\bin"
 if (-not (Test-Path $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
-$TargetExe = Join-Path $InstallDir "dev-forge.exe"
+$TargetShimExe = Join-Path $InstallDir "dev-forge.exe"
+$TargetCliExe = Join-Path $InstallDir "dev-forge-cli.exe"
+$TargetGuiExe = Join-Path $InstallDir "dev-forge-gui.exe"
+$TargetExe = $TargetShimExe
 $TargetCmd = Join-Path $InstallDir "dev-forge.cmd"
 
 # 3. Comprobar si se ejecuta desde repositorio Git local o descarga remota
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path -ErrorAction SilentlyContinue
 
 if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "Cargo.toml")) -and (Test-Path (Join-Path $ScriptDir "crates\forge-cli"))) {
-    Log-Info "Detectado repositorio local en '$ScriptDir'. Instalando desde fuentes locales..."
+    Log-Info "Detectado repositorio local en '$ScriptDir'. Instalando arquitectura multibinario desde fuentes..."
     if (Get-Command cargo -ErrorAction SilentlyContinue) {
         Push-Location $ScriptDir
-        cargo build --release --bin dev-forge
+        cargo build --release --workspace
         Pop-Location
-        $LocalBin = Join-Path $ScriptDir "target\release\dev-forge.exe"
-        if (Test-Path $LocalBin) {
-            Copy-Item -Path $LocalBin -Destination $TargetExe -Force
-        }
+        $LocalShim = Join-Path $ScriptDir "target\release\dev-forge.exe"
+        $LocalCli = Join-Path $ScriptDir "target\release\dev-forge-cli.exe"
+        $LocalGui = Join-Path $ScriptDir "target\release\dev-forge-gui.exe"
+        if (Test-Path $LocalShim) { Copy-Item -Path $LocalShim -Destination $TargetShimExe -Force }
+        if (Test-Path $LocalCli) { Copy-Item -Path $LocalCli -Destination $TargetCliExe -Force }
+        if (Test-Path $LocalGui) { Copy-Item -Path $LocalGui -Destination $TargetGuiExe -Force }
     } else {
         Log-Warn "Cargo no encontrado. Configurando enlace al lanzador inteligente de la forja..."
         Copy-Item -Path (Join-Path $ScriptDir "bin\dev-forge.cmd") -Destination $TargetCmd -Force
     }
 } else {
     $Repo = if ($env:FORGE_REPO) { $env:FORGE_REPO } else { "olorinj/dev-forge" }
-    Log-Info "Descargando binario nativo precompilado desde $Repo..."
+    Log-Info "Descargando binarios nativos precompilados desde $Repo..."
     $TempZip = Join-Path $env:TEMP "dev-forge-windows.zip"
     $TempExtract = Join-Path $env:TEMP "dev-forge-extract"
 
@@ -66,17 +71,22 @@ if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "Cargo.toml")) -and (Test-P
         Invoke-WebRequest -Uri $DownloadUrl -OutFile $TempZip -UseBasicParsing
         if (Test-Path $TempExtract) { Remove-Item -Recurse -Force $TempExtract }
         Expand-Archive -Path $TempZip -DestinationPath $TempExtract -Force
-        $ExtractedExe = Join-Path $TempExtract "dev-forge.exe"
-        if (Test-Path $ExtractedExe) {
-            Copy-Item -Path $ExtractedExe -Destination $TargetExe -Force
-        }
+        
+        $ExtractedShim = Join-Path $TempExtract "dev-forge.exe"
+        $ExtractedCli = Join-Path $TempExtract "dev-forge-cli.exe"
+        $ExtractedGui = Join-Path $TempExtract "dev-forge-gui.exe"
+
+        if (Test-Path $ExtractedShim) { Copy-Item -Path $ExtractedShim -Destination $TargetShimExe -Force }
+        if (Test-Path $ExtractedCli) { Copy-Item -Path $ExtractedCli -Destination $TargetCliExe -Force }
+        if (Test-Path $ExtractedGui) { Copy-Item -Path $ExtractedGui -Destination $TargetGuiExe -Force }
+
         Remove-Item -Force $TempZip -ErrorAction SilentlyContinue
         Remove-Item -Recurse -Force $TempExtract -ErrorAction SilentlyContinue
     } catch {
         Log-Warn "No se pudo descargar release precompilado directo (¿aún no publicado?)."
         if (Get-Command cargo -ErrorAction SilentlyContinue) {
             Log-Info "Instalando mediante cargo..."
-            cargo install --git "https://github.com/$Repo.git" --bin dev-forge --root (Join-Path $env:LOCALAPPDATA "Programs\dev-forge")
+            cargo install --git "https://github.com/$Repo.git" --bin dev-forge --bin dev-forge-cli --root (Join-Path $env:LOCALAPPDATA "Programs\dev-forge")
         } else {
             Log-Err "No hay binarios precompilados disponibles ni 'cargo' instalado en Windows."
             Log-Info "Instala Rust desde: https://rustup.rs/ o clona el repositorio localmente."
@@ -85,11 +95,18 @@ if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "Cargo.toml")) -and (Test-P
     }
 }
 
-# 4. Generar wrapper dev-forge.cmd para compatibilidad con CMD y PowerShell
-$CmdContent = "@echo off`r`n`"%~dp0dev-forge.exe`" %*`r`n"
-Set-Content -Path $TargetCmd -Value $CmdContent -Encoding ASCII
+# 4. Generar wrappers .cmd para compatibilidad total con CMD y PowerShell
+Set-Content -Path (Join-Path $InstallDir "dev-forge.cmd") -Value "@echo off`r`n`"%~dp0dev-forge.exe`" %*`r`n" -Encoding ASCII
+Set-Content -Path (Join-Path $InstallDir "dev-forge-cli.cmd") -Value "@echo off`r`n`"%~dp0dev-forge-cli.exe`" %*`r`n" -Encoding ASCII
+if (Test-Path $TargetGuiExe) {
+    Set-Content -Path (Join-Path $InstallDir "dev-forge-gui.cmd") -Value "@echo off`r`n`"%~dp0dev-forge-gui.exe`" %*`r`n" -Encoding ASCII
+}
 
-Log-Ok "Binario dev-forge instalado en: $TargetExe"
+Log-Ok "Binario shim 'dev-forge' instalado en: $TargetShimExe"
+Log-Ok "Binario CLI 'dev-forge-cli' instalado en: $TargetCliExe"
+if (Test-Path $TargetGuiExe) {
+    Log-Ok "Binario GUI 'dev-forge-gui' instalado en: $TargetGuiExe"
+}
 
 # 5. Configuración permanente de PATH en el entorno del usuario
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")

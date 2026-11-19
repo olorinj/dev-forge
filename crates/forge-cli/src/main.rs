@@ -1,5 +1,6 @@
 use clap::{CommandFactory, Parser};
 use colored::Colorize;
+use std::io::IsTerminal;
 
 mod box_mgr;
 mod cache;
@@ -24,7 +25,7 @@ fn main() {
     let cli = Cli::parse();
 
     // Do not print banner when generating shell completions to keep output pure
-    if !matches!(cli.command, Commands::Completions { .. }) {
+    if !matches!(cli.command, Some(Commands::Completions { .. })) {
         print_banner();
     }
 
@@ -35,7 +36,29 @@ fn main() {
 }
 
 fn run(cli: Cli) -> anyhow::Result<()> {
-    match cli.command {
+    let command = match cli.command {
+        Some(cmd) => cmd,
+        None => {
+            if std::io::stdout().is_terminal() {
+                Commands::Menu
+            } else {
+                let mut cmd = Cli::command();
+                cmd.print_help()?;
+                println!();
+                return Ok(());
+            }
+        }
+    };
+
+    match command {
+        Commands::Gui => {
+            launch_gui_from_cli()?;
+        }
+        Commands::Menu => {
+            let mut build_args = crate::cli::BuildArgs::default();
+            menu::prompt_menu(&mut build_args)?;
+            vagrant::cmd_build(&mut build_args)?;
+        }
         Commands::Tune => {
             log_info("Detectando recursos del host y evaluando dimensionamiento...");
             let profile = hardware::HostProfile::detect();
@@ -155,9 +178,61 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Commands::Completions { shell } => {
             let mut cmd = Cli::command();
-            clap_complete::generate(shell, &mut cmd, "dev-forge", &mut std::io::stdout());
+            clap_complete::generate(shell, &mut cmd, "dev-forge-cli", &mut std::io::stdout());
         }
     }
 
     Ok(())
+}
+
+fn launch_gui_from_cli() -> anyhow::Result<()> {
+    let mut gui_path = None;
+
+    if let Ok(current_exe) = std::env::current_exe() {
+        if let Some(parent) = current_exe.parent() {
+            let candidate = parent.join(format!("dev-forge-gui{}", std::env::consts::EXE_SUFFIX));
+            if candidate.is_file() {
+                gui_path = Some(candidate);
+            }
+        }
+    }
+
+    if gui_path.is_none() {
+        if let Ok(cwd) = std::env::current_dir() {
+            for profile in &["release", "debug"] {
+                let candidate = cwd
+                    .join("target")
+                    .join(profile)
+                    .join(format!("dev-forge-gui{}", std::env::consts::EXE_SUFFIX));
+                if candidate.is_file() {
+                    gui_path = Some(candidate);
+                    break;
+                }
+            }
+        }
+    }
+
+    if gui_path.is_none() {
+        if let Some(path_var) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&path_var) {
+                let candidate = dir.join(format!("dev-forge-gui{}", std::env::consts::EXE_SUFFIX));
+                if candidate.is_file() {
+                    gui_path = Some(candidate);
+                    break;
+                }
+            }
+        }
+    }
+
+    if let Some(path) = gui_path {
+        log_info(&format!("Lanzando interfaz gráfica: {}", path.display()));
+        let mut child = std::process::Command::new(path).spawn()?;
+        child.wait()?;
+        Ok(())
+    } else {
+        anyhow::bail!(
+            "No se encontró el ejecutable de interfaz gráfica 'dev-forge-gui'.\n\
+             Asegúrate de que 'dev-forge-gui' esté instalado o disponible en el PATH."
+        );
+    }
 }

@@ -3,15 +3,15 @@ use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "dev-forge",
+    name = "dev-forge-cli",
     author = "dev-forge team",
-    version = "0.1.0",
+    version = "0.2.0",
     about = "Universal multi-language headless build forge orchestrator",
     long_about = "A high-performance, 100% offline multi-toolchain compilation and virtualization orchestrator."
 )]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Commands,
+    pub command: Option<Commands>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -106,6 +106,12 @@ pub enum Commands {
         action: BoxAction,
     },
 
+    /// Launch desktop graphical user interface (GUI)
+    Gui,
+
+    /// Open interactive terminal menu (TUI)
+    Menu,
+
     /// Generate native shell completion scripts
     Completions {
         /// Shell type
@@ -114,7 +120,7 @@ pub enum Commands {
     },
 }
 
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct BuildArgs {
     /// Path to the client project to compile (optional, defaults to current directory or recent selector)
     #[arg(short, long)]
@@ -220,8 +226,9 @@ impl std::fmt::Display for BuildProfile {
     }
 }
 
-#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PythonCompiler {
+    #[default]
     Nuitka,
     Pyinstaller,
 }
@@ -442,8 +449,8 @@ mod tests {
 
     #[test]
     fn test_parse_build_interactive_trigger() {
-        let cli = Cli::try_parse_from(["dev-forge", "build", "-p", "/tmp/proj"]).unwrap();
-        if let Commands::Build(args) = cli.command {
+        let cli = Cli::try_parse_from(["dev-forge-cli", "build", "-p", "/tmp/proj"]).unwrap();
+        if let Some(Commands::Build(args)) = cli.command {
             assert!(args.target.is_none());
             assert!(args.component.is_none());
             assert!(args.package.is_none());
@@ -457,7 +464,7 @@ mod tests {
     #[test]
     fn test_parse_build_flags() {
         let cli = Cli::try_parse_from([
-            "dev-forge",
+            "dev-forge-cli",
             "build",
             "-p",
             "/tmp/proj",
@@ -471,7 +478,7 @@ mod tests {
         ])
         .unwrap();
 
-        if let Commands::Build(args) = cli.command {
+        if let Some(Commands::Build(args)) = cli.command {
             assert_eq!(args.target, Some(TargetPlatform::Linux));
             assert_eq!(args.component, Some(BuildComponent::Test));
             assert_eq!(args.package, Some(BuildPackage::Bin));
@@ -498,11 +505,11 @@ mod tests {
 
     #[test]
     fn test_parse_compact_args() {
-        let cli_default = Cli::try_parse_from(["dev-forge", "compact"]).unwrap();
-        if let Commands::Compact {
+        let cli_default = Cli::try_parse_from(["dev-forge-cli", "compact"]).unwrap();
+        if let Some(Commands::Compact {
             machine,
             staging_dir,
-        } = cli_default.command
+        }) = cli_default.command
         {
             assert_eq!(machine, "all");
             assert!(staging_dir.is_none());
@@ -511,22 +518,34 @@ mod tests {
         }
 
         let cli_explicit = Cli::try_parse_from([
-            "dev-forge",
+            "dev-forge-cli",
             "compact",
             "forge-linux",
             "--staging-dir",
             "/tmp/custom-stage",
         ])
         .unwrap();
-        if let Commands::Compact {
+        if let Some(Commands::Compact {
             machine,
             staging_dir,
-        } = cli_explicit.command
+        }) = cli_explicit.command
         {
             assert_eq!(machine, "forge-linux");
             assert_eq!(staging_dir, Some(PathBuf::from("/tmp/custom-stage")));
         } else {
             panic!("Expected Commands::Compact");
         }
+    }
+
+    #[test]
+    fn test_parse_gui_and_menu_subcommands() {
+        let cli_gui = Cli::try_parse_from(["dev-forge-cli", "gui"]).unwrap();
+        assert!(matches!(cli_gui.command, Some(Commands::Gui)));
+
+        let cli_menu = Cli::try_parse_from(["dev-forge-cli", "menu"]).unwrap();
+        assert!(matches!(cli_menu.command, Some(Commands::Menu)));
+
+        let cli_none = Cli::try_parse_from(["dev-forge-cli"]).unwrap();
+        assert!(cli_none.command.is_none());
     }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "dev-forge-gui"
+version = "0.2.0"
+edition = "2021"
+description = "Universal multi-language headless build forge orchestrator - Desktop GUI"
+authors = ["dev-forge team"]
+
+[[bin]]
+name = "dev-forge-gui"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+colored = "3.0"
+wry = { version = "0.47", optional = true }
+tauri = { version = "2.0", optional = true }
+
+[features]
+default = []
+gui = ["dep:wry"]
+tauri-ui = ["dep:tauri"]

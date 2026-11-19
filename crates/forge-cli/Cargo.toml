@@ -1,12 +1,12 @@
 [package]
-name = "dev-forge"
+name = "dev-forge-cli"
 version = "0.2.0"
 edition = "2021"
-description = "Universal multi-language headless build forge orchestrator"
+description = "Universal multi-language headless build forge orchestrator - Core CLI"
 authors = ["dev-forge team"]
 
 [[bin]]
-name = "dev-forge"
+name = "dev-forge-cli"
 path = "src/main.rs"
 
 [dependencies]

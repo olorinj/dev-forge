@@ -248,6 +248,10 @@ def create_parser() -> argparse.ArgumentParser:
 
     box_sub.add_parser("list", help="List dev-forge boxes installed locally in Vagrant")
 
+    # 15. gui & menu
+    subparsers.add_parser("gui", help="Lanza la interfaz gráfica de usuario (GUI)")
+    subparsers.add_parser("menu", help="Abre el menú interactivo TUI para gestión y compilación")
+
     return parser
 
 
@@ -316,3 +320,15 @@ def main(argv=None) -> None:
     elif args.subcommand == "box":
         from dev_forge.vagrant import cmd_box
         cmd_box(args)
+    elif args.subcommand == "menu":
+        cmd_build(interactive=True)
+    elif args.subcommand == "gui":
+        import shutil
+        import subprocess
+        gui_bin = shutil.which("dev-forge-gui")
+        if gui_bin:
+            print(f"[dev-forge] Lanzando interfaz gráfica: {gui_bin}")
+            subprocess.run([gui_bin])
+        else:
+            print("[dev-forge : ERROR] El binario de interfaz gráfica 'dev-forge-gui' no está instalado.", file=sys.stderr)
+            sys.exit(1)

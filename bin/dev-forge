@@ -21,7 +21,7 @@ fi
 # 3. Si cargo está disponible en el host, compilar automáticamente la primera vez
 if command -v cargo >/dev/null 2>&1; then
     echo -e "\e[36m[dev-forge]\e[0m Compilando el binario nativo en Rust por primera vez..."
-    (cd "$FORGE_DIR" && cargo build --release --bin dev-forge)
+    (cd "$FORGE_DIR" && cargo build --release --workspace)
     if [ -x "$BIN_PATH" ]; then
         exec "$BIN_PATH" "$@"
     fi

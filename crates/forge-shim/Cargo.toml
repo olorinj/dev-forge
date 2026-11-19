@@ -1,0 +1,13 @@
+[package]
+name = "dev-forge"
+version = "0.2.0"
+edition = "2021"
+description = "Universal multi-language headless build forge orchestrator - Shim Launcher"
+authors = ["dev-forge team"]
+
+[[bin]]
+name = "dev-forge"
+path = "src/main.rs"
+
+[dependencies]
+# Minimal standard library execution - no heavy dependencies

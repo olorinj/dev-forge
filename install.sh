@@ -60,36 +60,46 @@ log_info "Plataforma detectada: ${TARGET_TRIPLE}"
 # 2. Directorio de instalación local de usuario (sin requerir sudo)
 INSTALL_DIR="${DEV_FORGE_INSTALL_DIR:-${HOME}/.local/bin}"
 mkdir -p "$INSTALL_DIR"
-TARGET_BIN="${INSTALL_DIR}/dev-forge"
+TARGET_SHIM="${INSTALL_DIR}/dev-forge"
+TARGET_CLI="${INSTALL_DIR}/dev-forge-cli"
+TARGET_GUI="${INSTALL_DIR}/dev-forge-gui"
+TARGET_BIN="$TARGET_SHIM"
 
 # 3. Determinar método de instalación (local o descarga remota)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
 
 if [ -n "$SCRIPT_DIR" ] && [ -f "${SCRIPT_DIR}/Cargo.toml" ] && [ -d "${SCRIPT_DIR}/crates/forge-cli" ]; then
-    log_info "Detectado repositorio local en '${SCRIPT_DIR}'. Instalando desde fuentes locales..."
+    log_info "Detectado repositorio local en '${SCRIPT_DIR}'. Instalando arquitectura multibinario desde fuentes..."
     if command -v cargo >/dev/null 2>&1; then
-        (cd "$SCRIPT_DIR" && cargo build --release --bin dev-forge)
-        cp -f "${SCRIPT_DIR}/target/release/dev-forge" "$TARGET_BIN"
+        (cd "$SCRIPT_DIR" && cargo build --release --workspace)
+        cp -f "${SCRIPT_DIR}/target/release/dev-forge" "$TARGET_SHIM"
+        cp -f "${SCRIPT_DIR}/target/release/dev-forge-cli" "$TARGET_CLI"
+        if [ -f "${SCRIPT_DIR}/target/release/dev-forge-gui" ]; then
+            cp -f "${SCRIPT_DIR}/target/release/dev-forge-gui" "$TARGET_GUI"
+        fi
     else
         log_warn "Cargo no encontrado en el host. Enlazando lanzador de arranque inteligente..."
-        ln -sf "${SCRIPT_DIR}/bin/dev-forge" "$TARGET_BIN"
+        ln -sf "${SCRIPT_DIR}/bin/dev-forge" "$TARGET_SHIM"
+        ln -sf "${SCRIPT_DIR}/bin/dev-forge" "$TARGET_CLI"
     fi
 else
     # Descarga de Release precompilado desde GitHub
     REPO="${FORGE_REPO:-olorinj/dev-forge}"
-    log_info "Descargando binario nativo precompilado desde ${REPO}..."
+    log_info "Descargando binarios nativos precompilados desde ${REPO}..."
     TMP_DIR="$(mktemp -d)"
     trap 'rm -rf "$TMP_DIR"' EXIT
 
     LATEST_RELEASE_URL="https://github.com/${REPO}/releases/latest/download/dev-forge-${TARGET_TRIPLE}.tar.gz"
     if curl -sSfL "$LATEST_RELEASE_URL" -o "${TMP_DIR}/dev-forge.tar.gz" 2>/dev/null; then
         tar -xzf "${TMP_DIR}/dev-forge.tar.gz" -C "$TMP_DIR"
-        mv -f "${TMP_DIR}/dev-forge" "$TARGET_BIN"
+        [ -f "${TMP_DIR}/dev-forge" ] && mv -f "${TMP_DIR}/dev-forge" "$TARGET_SHIM"
+        [ -f "${TMP_DIR}/dev-forge-cli" ] && mv -f "${TMP_DIR}/dev-forge-cli" "$TARGET_CLI"
+        [ -f "${TMP_DIR}/dev-forge-gui" ] && mv -f "${TMP_DIR}/dev-forge-gui" "$TARGET_GUI"
     else
         log_warn "No se pudo descargar release precompilado directo (¿aún no publicado?)."
         if command -v cargo >/dev/null 2>&1; then
             log_info "Compilando con cargo desde repositorio Git..."
-            cargo install --git "https://github.com/${REPO}.git" --bin dev-forge --root "${HOME}/.local"
+            cargo install --git "https://github.com/${REPO}.git" --bin dev-forge --bin dev-forge-cli --root "${HOME}/.local"
         else
             log_err "No hay binarios precompilados disponibles ni 'cargo' instalado."
             log_info "Instala Rust con: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
@@ -98,8 +108,20 @@ else
     fi
 fi
 
-chmod +x "$TARGET_BIN"
-log_ok "Binario dev-forge instalado en: ${TARGET_BIN}"
+chmod +x "$TARGET_SHIM" "$TARGET_CLI" 2>/dev/null || true
+[ -f "$TARGET_GUI" ] && chmod +x "$TARGET_GUI" 2>/dev/null || true
+
+# Configuración de symlinks en /usr/local/bin si es accesible
+if [ -w "/usr/local/bin" ]; then
+    ln -sf "$TARGET_SHIM" /usr/local/bin/dev-forge 2>/dev/null || true
+    ln -sf "$TARGET_CLI" /usr/local/bin/dev-forge-cli 2>/dev/null || true
+    [ -f "$TARGET_GUI" ] && ln -sf "$TARGET_GUI" /usr/local/bin/dev-forge-gui 2>/dev/null || true
+    log_ok "Symlinks globales creados en /usr/local/bin/ (dev-forge, dev-forge-cli, dev-forge-gui)"
+fi
+
+log_ok "Binario shim 'dev-forge' instalado en: ${TARGET_SHIM}"
+log_ok "Binario CLI 'dev-forge-cli' instalado en: ${TARGET_CLI}"
+[ -f "$TARGET_GUI" ] && log_ok "Binario GUI 'dev-forge-gui' instalado en: ${TARGET_GUI}"
 
 # 4. Configuración automática de PATH en el perfil del usuario
 PATH_UPDATED=0

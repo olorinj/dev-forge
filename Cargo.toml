@@ -1,6 +1,7 @@
 [workspace]
 members = [
+    "crates/forge-shim",
     "crates/forge-cli",
+    "crates/forge-gui",
 ]
 resolver = "2"
-
