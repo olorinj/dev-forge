@@ -602,13 +602,13 @@ def build_on_linux(
         tauri_no_bundle_opt = " --no-bundle" if package in ("single", "bin") else ""
 
         if ptype.kind == ProjectTypeKind.RUST_TAURI:
-            cp_cli_canonical = "" if is_single else f"  cp '/tmp/cargo-target/release/{app_name}' '/workspace/dist/{app_name}-cli-linux.x86_64'; "
+            cp_cli_canonical = "" if is_single else f"  cp '/tmp/cargo-target/release/{app_name}' '/workspace/dist/{app_name}-linux-amd64-cli'; "
             cli_step = (
                 f"echo '=== [dev-forge : Linux] Compilando CLI {app_name} ==='; "
                 f"cd /workspace && CARGO_TARGET_DIR=/tmp/cargo-target cargo build --release; "
                 f"if [ -f '/tmp/cargo-target/release/{app_name}' ]; then "
                 f"{cp_cli_canonical}"
-                f"  cp '/tmp/cargo-target/release/{app_name}' '/workspace/dist/{app_name}-cli-{raw_ver}-linux.x86_64' 2>/dev/null || true; "
+                f"  cp '/tmp/cargo-target/release/{app_name}' '/workspace/dist/{app_name}-{raw_ver}-linux-amd64-cli' 2>/dev/null || true; "
                 f"  chmod +x '/workspace/dist/{app_name}-cli-'* 2>/dev/null || true; "
                 f"fi; "
                 if build_cli
@@ -646,12 +646,12 @@ def build_on_linux(
             if component == "gui":
                 linux_script = f"{clean_cmd}echo '[dev-forge : Linux] GUI no aplicable para proyecto Rust estándar.';"
             else:
-                cp_rust_canonical = "" if is_single else f"  cp '/tmp/cargo-target/release/{app_name}' '/workspace/dist/{app_name}-cli-linux.x86_64'; "
+                cp_rust_canonical = "" if is_single else f"  cp '/tmp/cargo-target/release/{app_name}' '/workspace/dist/{app_name}-linux-amd64-cli'; "
                 linux_script = (
                     f"{clean_cmd}mkdir -p /workspace/dist && cd /workspace && CARGO_TARGET_DIR=/tmp/cargo-target cargo build --release && "
                     f"if [ -f '/tmp/cargo-target/release/{app_name}' ]; then "
                     f"{cp_rust_canonical}"
-                    f"  cp '/tmp/cargo-target/release/{app_name}' '/workspace/dist/{app_name}-cli-{raw_ver}-linux.x86_64' 2>/dev/null || true; "
+                    f"  cp '/tmp/cargo-target/release/{app_name}' '/workspace/dist/{app_name}-{raw_ver}-linux-amd64-cli' 2>/dev/null || true; "
                     f"  chmod +x '/workspace/dist/{app_name}-cli-'* 2>/dev/null || true; "
                     f"fi"
                 )
@@ -661,12 +661,12 @@ def build_on_linux(
                     py_standalone = (
                         f"if command -v nuitka >/dev/null 2>&1; then "
                         f"nuitka --standalone --onefile --output-dir=/tmp/nuitka-out --product-version={wix_ver} "
-                        f"--assume-yes-for-downloads main.py -o {app_name}-cli-linux.x86_64 && mkdir -p /workspace/dist && "
-                        f"cp /tmp/nuitka-out/{app_name}-cli-linux.x86_64 /workspace/dist/ && cp /workspace/dist/{app_name}-cli-linux.x86_64 /workspace/dist/{app_name}-cli-{raw_ver}-linux.x86_64; else "
-                        f"pyinstaller --clean -F --name {app_name}-cli-linux.x86_64 main.py --distpath /workspace/dist/ && cp /workspace/dist/{app_name}-cli-linux.x86_64 /workspace/dist/{app_name}-cli-{raw_ver}-linux.x86_64; fi"
+                        f"--assume-yes-for-downloads main.py -o {app_name}-linux-amd64-cli && mkdir -p /workspace/dist && "
+                        f"cp /tmp/nuitka-out/{app_name}-linux-amd64-cli /workspace/dist/ && cp /workspace/dist/{app_name}-linux-amd64-cli /workspace/dist/{app_name}-{raw_ver}-linux-amd64-cli; else "
+                        f"pyinstaller --clean -F --name {app_name}-linux-amd64-cli main.py --distpath /workspace/dist/ && cp /workspace/dist/{app_name}-linux-amd64-cli /workspace/dist/{app_name}-{raw_ver}-linux-amd64-cli; fi"
                     )
                 else:
-                    py_standalone = f"pyinstaller --clean -F --name {app_name}-cli-linux.x86_64 main.py --distpath /workspace/dist/ && cp /workspace/dist/{app_name}-cli-linux.x86_64 /workspace/dist/{app_name}-cli-{raw_ver}-linux.x86_64"
+                    py_standalone = f"pyinstaller --clean -F --name {app_name}-linux-amd64-cli main.py --distpath /workspace/dist/ && cp /workspace/dist/{app_name}-linux-amd64-cli /workspace/dist/{app_name}-{raw_ver}-linux-amd64-cli"
                 linux_script = f"{clean_cmd}cd /workspace && {py_standalone}"
             else:
                 linux_script = f"{clean_cmd}cd /workspace && python3 -m build -o /workspace/dist/ 2>/dev/null || python3 -m pip wheel . -w /workspace/dist/"
@@ -678,8 +678,8 @@ def build_on_linux(
             )
         elif ptype.kind == ProjectTypeKind.GO:
             linux_script = (
-                f"{clean_cmd}mkdir -p /workspace/dist && cd /workspace && (GOCACHE=/tmp/go-cache go build -o '/workspace/dist/{app_name}-cli-linux.x86_64' . 2>/dev/null || "
-                f"GOCACHE=/tmp/go-cache go build -o '/workspace/dist/{app_name}-cli-linux.x86_64' ./...) && cp '/workspace/dist/{app_name}-cli-linux.x86_64' '/workspace/dist/{app_name}-cli-{raw_ver}-linux.x86_64' 2>/dev/null || true; chmod +x '/workspace/dist/{app_name}-cli-'* 2>/dev/null || true"
+                f"{clean_cmd}mkdir -p /workspace/dist && cd /workspace && (GOCACHE=/tmp/go-cache go build -o '/workspace/dist/{app_name}-linux-amd64-cli' . 2>/dev/null || "
+                f"GOCACHE=/tmp/go-cache go build -o '/workspace/dist/{app_name}-linux-amd64-cli' ./...) && cp '/workspace/dist/{app_name}-linux-amd64-cli' '/workspace/dist/{app_name}-{raw_ver}-linux-amd64-cli' 2>/dev/null || true; chmod +x '/workspace/dist/{app_name}-cli-'* 2>/dev/null || true"
             )
         elif ptype.kind == ProjectTypeKind.NODE:
             linux_script = (
@@ -690,7 +690,7 @@ def build_on_linux(
             linux_script = (
                 f"{clean_cmd}rm -rf /tmp/build && mkdir -p /tmp/build /workspace/dist && cd /workspace && cmake -B /tmp/build -S . -G Ninja && "
                 f"cmake --build /tmp/build && find /tmp/build -maxdepth 2 -type f -executable ! -name '*.ninja*' ! -name '*.cmake' "
-                f"-exec cp {{}} '/workspace/dist/{app_name}-cli-linux.x86_64' \\; 2>/dev/null || true; cp '/workspace/dist/{app_name}-cli-linux.x86_64' '/workspace/dist/{app_name}-cli-{raw_ver}-linux.x86_64' 2>/dev/null || true; chmod +x '/workspace/dist/{app_name}-cli-'* 2>/dev/null || true"
+                f"-exec cp {{}} '/workspace/dist/{app_name}-linux-amd64-cli' \\; 2>/dev/null || true; cp '/workspace/dist/{app_name}-linux-amd64-cli' '/workspace/dist/{app_name}-{raw_ver}-linux-amd64-cli' 2>/dev/null || true; chmod +x '/workspace/dist/{app_name}-cli-'* 2>/dev/null || true"
             )
         else:
             linux_script = (
@@ -956,12 +956,12 @@ def build_on_windows(
                 if package in ("all", "bundle")
                 else ""
             )
-            cp_cli_canonical = "" if is_single else f"  Copy-Item 'C:\\target\\release\\{app_name}.exe' 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe' -Force; "
+            cp_cli_canonical = "" if is_single else f"  Copy-Item 'C:\\target\\release\\{app_name}.exe' 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe' -Force; "
             cli_part = (
                 f"cargo build --release; "
                 f"if (Test-Path 'C:\\target\\release\\{app_name}.exe') {{ "
                 f"{cp_cli_canonical}"
-                f"  Copy-Item 'C:\\target\\release\\{app_name}.exe' 'C:\\workspace\\dist\\{app_name}-cli-{raw_ver}-windows.x86_64.exe' -Force; "
+                f"  Copy-Item 'C:\\target\\release\\{app_name}.exe' 'C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.exe' -Force; "
                 f"}}; "
                 if build_cli
                 else ""
@@ -1002,7 +1002,7 @@ def build_on_windows(
                 f"    cargo build --release 2>&1 | Out-Host; "
                 f"  }}; "
                 f"}}; "
-                f"$cliExePath = 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe'; "
+                f"$cliExePath = 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe'; "
                 f"$cliHash = if (Test-Path $cliExePath) {{ (Get-FileHash $cliExePath -Algorithm SHA256).Hash }} else {{ '' }}; "
                 f"$guiSource = $null; "
                 f"if (Test-Path 'C:\\target\\release\\{gui_name}.exe') {{ "
@@ -1018,7 +1018,7 @@ def build_on_windows(
                 f"    $_.FullName -notmatch '[\\\\/](deps|build|incremental|examples)[\\\\/]' -and "
                 f"    $_.Name -notmatch '(?i)(cargo|rustc|-cli-|^vc_)' -and "
                 f"    $_.Name -ne '{app_name}.exe' -and "
-                f"    $_.Name -ne '{app_name}-cli-windows.x86_64.exe' "
+                f"    $_.Name -ne '{app_name}-windows-amd64.exe' "
                 f"  }}; "
                 f"  foreach ($cand in $candidates) {{ "
                 f"    $candHash = (Get-FileHash $cand.FullName -Algorithm SHA256).Hash; "
@@ -1043,13 +1043,13 @@ def build_on_windows(
             if component == "gui":
                 build_ps = f"{init_prefix}Write-Host '[dev-forge : Windows] GUI no aplicable para proyecto Rust estándar.'"
             else:
-                cp_rust_canonical = "" if package == "single" else f"  Copy-Item 'C:\\target\\release\\{app_name}.exe' 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe' -Force; "
+                cp_rust_canonical = "" if package == "single" else f"  Copy-Item 'C:\\target\\release\\{app_name}.exe' 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe' -Force; "
                 build_ps = (
                     f"{init_prefix}Set-Location C:\\workspace; $env:CARGO_TARGET_DIR='C:\\target'; cargo build --release; "
                     f"if (-not (Test-Path C:\\workspace\\dist)) {{ New-Item -ItemType Directory -Path C:\\workspace\\dist -Force | Out-Null }}; "
                     f"if (Test-Path 'C:\\target\\release\\{app_name}.exe') {{ "
                     f"{cp_rust_canonical}"
-                    f"  Copy-Item 'C:\\target\\release\\{app_name}.exe' 'C:\\workspace\\dist\\{app_name}-cli-{raw_ver}-windows.x86_64.exe' -Force; "
+                    f"  Copy-Item 'C:\\target\\release\\{app_name}.exe' 'C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.exe' -Force; "
                     f"}}"
                 )
         elif ptype.kind == ProjectTypeKind.PYTHON:
@@ -1063,14 +1063,14 @@ def build_on_windows(
                     f"if (Test-Path main.py) {{ "
                     f"$ico = & C:\\forge\\provision\\windows\\package-artifacts.ps1 -FindIconOnly -WorkspaceDir C:\\workspace -TargetDir C:\\target; "
                     f"$icoOpt = if ($ico) {{ \"--windows-icon-from-ico='$ico'\" }} else {{ '' }}; "
-                    f"Invoke-Expression \"nuitka --standalone --onefile --output-dir=C:\\target\\nuitka-out $icoOpt --product-version='{wix_ver}' --file-version='{wix_ver}' --assume-yes-for-downloads main.py -o {app_name}-cli-windows.x86_64.exe 2>&1\" | Out-Host; "
-                    f"if (Test-Path C:\\target\\nuitka-out\\{app_name}-cli-windows.x86_64.exe) {{ "
-                    f"  Copy-Item C:\\target\\nuitka-out\\{app_name}-cli-windows.x86_64.exe C:\\workspace\\dist\\ -Force; "
-                    f"  Copy-Item C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe C:\\workspace\\dist\\{app_name}-cli-{raw_ver}-windows.x86_64.exe -Force; exit 0 "
+                    f"Invoke-Expression \"nuitka --standalone --onefile --output-dir=C:\\target\\nuitka-out $icoOpt --product-version='{wix_ver}' --file-version='{wix_ver}' --assume-yes-for-downloads main.py -o {app_name}-windows-amd64.exe 2>&1\" | Out-Host; "
+                    f"if (Test-Path C:\\target\\nuitka-out\\{app_name}-windows-amd64.exe) {{ "
+                    f"  Copy-Item C:\\target\\nuitka-out\\{app_name}-windows-amd64.exe C:\\workspace\\dist\\ -Force; "
+                    f"  Copy-Item C:\\workspace\\dist\\{app_name}-windows-amd64.exe C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.exe -Force; exit 0 "
                     f"}} else {{ "
-                    f"Invoke-Expression \"python -m PyInstaller --clean -F --name {app_name}-cli-windows.x86_64 main.py --distpath C:\\workspace\\dist 2>&1\" | Out-Host; "
-                    f"if (Test-Path C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe) {{ "
-                    f"  Copy-Item C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe C:\\workspace\\dist\\{app_name}-cli-{raw_ver}-windows.x86_64.exe -Force; exit 0 "
+                    f"Invoke-Expression \"python -m PyInstaller --clean -F --name {app_name}-windows-amd64 main.py --distpath C:\\workspace\\dist 2>&1\" | Out-Host; "
+                    f"if (Test-Path C:\\workspace\\dist\\{app_name}-windows-amd64.exe) {{ "
+                    f"  Copy-Item C:\\workspace\\dist\\{app_name}-windows-amd64.exe C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.exe -Force; exit 0 "
                     f"}} else {{ exit 1 }} }} }} else {{ {pkg_cmd} }}"
                 )
             else:
@@ -1078,9 +1078,9 @@ def build_on_windows(
                     f"if (Test-Path main.py) {{ "
                     f"$ico = & C:\\forge\\provision\\windows\\package-artifacts.ps1 -FindIconOnly -WorkspaceDir C:\\workspace -TargetDir C:\\target; "
                     f"$icoOpt = if ($ico) {{ \"--icon '$ico'\" }} else {{ '' }}; "
-                    f"Invoke-Expression \"python -m PyInstaller --clean -F --name {app_name}-cli-windows.x86_64 $icoOpt main.py --distpath C:\\workspace\\dist 2>&1\" | Out-Host; "
-                    f"if (Test-Path C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe) {{ "
-                    f"  Copy-Item C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe C:\\workspace\\dist\\{app_name}-cli-{raw_ver}-windows.x86_64.exe -Force; exit 0 "
+                    f"Invoke-Expression \"python -m PyInstaller --clean -F --name {app_name}-windows-amd64 $icoOpt main.py --distpath C:\\workspace\\dist 2>&1\" | Out-Host; "
+                    f"if (Test-Path C:\\workspace\\dist\\{app_name}-windows-amd64.exe) {{ "
+                    f"  Copy-Item C:\\workspace\\dist\\{app_name}-windows-amd64.exe C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.exe -Force; exit 0 "
                     f"}} else {{ exit 1 }} }} else {{ {pkg_cmd} }}"
                 )
             build_ps = f"{init_prefix}Set-Location C:\\workspace; if (-not (Test-Path C:\\workspace\\dist)) {{ New-Item -ItemType Directory -Path C:\\workspace\\dist -Force | Out-Null }}; {py_cmd}"
@@ -1088,16 +1088,16 @@ def build_on_windows(
             build_ps = (
                 f"{init_prefix}{vs_shell_init}Set-Location C:\\workspace; cmake -B C:\\target -S . -G Ninja; cmake --build C:\\target; "
                 f"if (-not (Test-Path C:\\workspace\\dist)) {{ New-Item -ItemType Directory -Path C:\\workspace\\dist -Force | Out-Null }}; "
-                f"Get-ChildItem -Path C:\\target -Filter '*.exe' -Recurse | Where-Object {{ $_.Name -notmatch '(?i)(ninja|compiler)' }} | Select-Object -First 1 | Copy-Item -Destination 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe' -Force; "
-                f"if (Test-Path 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe') {{ Copy-Item 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe' 'C:\\workspace\\dist\\{app_name}-cli-{raw_ver}-windows.x86_64.exe' -Force }}"
+                f"Get-ChildItem -Path C:\\target -Filter '*.exe' -Recurse | Where-Object {{ $_.Name -notmatch '(?i)(ninja|compiler)' }} | Select-Object -First 1 | Copy-Item -Destination 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe' -Force; "
+                f"if (Test-Path 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe') {{ Copy-Item 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe' 'C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.exe' -Force }}"
             )
         elif ptype.kind == ProjectTypeKind.GO:
             build_ps = (
                 f"{init_prefix}Set-Location C:\\workspace; "
                 f"if (-not (Test-Path C:\\workspace\\dist)) {{ New-Item -ItemType Directory -Path C:\\workspace\\dist -Force | Out-Null }}; "
-                f"go build -o 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe' . ; "
-                f"if (-not (Test-Path 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe')) {{ go build -o 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe' ./... }}; "
-                f"if (Test-Path 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe') {{ Copy-Item 'C:\\workspace\\dist\\{app_name}-cli-windows.x86_64.exe' 'C:\\workspace\\dist\\{app_name}-cli-{raw_ver}-windows.x86_64.exe' -Force }}"
+                f"go build -o 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe' . ; "
+                f"if (-not (Test-Path 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe')) {{ go build -o 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe' ./... }}; "
+                f"if (Test-Path 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe') {{ Copy-Item 'C:\\workspace\\dist\\{app_name}-windows-amd64.exe' 'C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.exe' -Force }}"
             )
         else:
             build_ps = (
