@@ -96,35 +96,30 @@ Vagrant.configure("2") do |config|
   # ===========================================================================
   # Resolucion Inteligente de Boxes: Prioridad Absoluta a Custom Boxes VDI
   # ===========================================================================
-  def resolve_box(devforge_box, fallback_upstream)
-    override = ENV["FORGE_" + devforge_box.split('/').last.upcase.gsub('-', '_') + "_BOX"]
+  def resolve_box(candidates, fallback_upstream)
+    primary = candidates.first
+    override = ENV["FORGE_" + primary.split('/').last.upcase.gsub('-', '_') + "_BOX"]
     return override if override && !override.empty?
     return fallback_upstream if ENV["FORGE_FORCE_UPSTREAM_BOX"] == "1"
-    return devforge_box if ENV["FORGE_FORCE_CUSTOM_BOX"] == "1"
+    return primary if ENV["FORGE_FORCE_CUSTOM_BOX"] == "1"
 
-    # Verificar si existe instalada localmente la box canonica (ej: olorinj/dev-forge-linux)
-    box_slug = devforge_box.gsub('/', '-VAGRANTSLASH-')
-    if File.directory?(File.expand_path("~/.vagrant.d/boxes/#{box_slug}"))
-      return devforge_box
-    end
-
-    # Verificar si existe instalada con el alias corto (ej: olorinj/forge-linux)
-    short_box = devforge_box.gsub("dev-forge-", "forge-")
-    short_slug = short_box.gsub('/', '-VAGRANTSLASH-')
-    if File.directory?(File.expand_path("~/.vagrant.d/boxes/#{short_slug}"))
-      return short_box
+    candidates.each do |candidate|
+      box_slug = candidate.gsub('/', '-VAGRANTSLASH-')
+      if File.directory?(File.expand_path("~/.vagrant.d/boxes/#{box_slug}"))
+        return candidate
+      end
     end
 
     fallback_upstream
   end
 
-  linux_box_name    = resolve_box("olorinj/dev-forge-linux", "bento/debian-12")
-  windows_box_name  = resolve_box("olorinj/dev-forge-windows", "gusztavvargadr/windows-server-2022-standard-core")
-  runner_box_name   = resolve_box("olorinj/dev-forge-runner", "bento/debian-12")
+  linux_box_name    = resolve_box(["olorinj/dev-forge-linux", "dev-forge/dev-forge-linux", "dev-forge-linux", "olorinj/forge-linux"], "bento/debian-12")
+  windows_box_name  = resolve_box(["olorinj/dev-forge-windows", "dev-forge/dev-forge-windows", "dev-forge-windows", "olorinj/forge-windows"], "gusztavvargadr/windows-server-2022-standard-core")
+  runner_box_name   = resolve_box(["olorinj/dev-forge-runner", "dev-forge/dev-forge-runner", "dev-forge-runner", "olorinj/forge-runner"], "bento/debian-12")
 
-  is_linux_prebaked   = (linux_box_name == "olorinj/dev-forge-linux" || linux_box_name == "olorinj/forge-linux")
-  is_windows_prebaked = (windows_box_name == "olorinj/dev-forge-windows" || windows_box_name == "olorinj/forge-windows")
-  is_runner_prebaked  = (runner_box_name == "olorinj/dev-forge-runner" || runner_box_name == "olorinj/forge-runner")
+  is_linux_prebaked   = (linux_box_name != "bento/debian-12")
+  is_windows_prebaked = (windows_box_name != "gusztavvargadr/windows-server-2022-standard-core")
+  is_runner_prebaked  = (runner_box_name != "bento/debian-12")
 
   # En boxes pre-compiladas, Ansible solo corre si el usuario pasa explicitamente --provision
   user_forced_provision = ARGV.include?("--provision") || ARGV.include?("provision")
