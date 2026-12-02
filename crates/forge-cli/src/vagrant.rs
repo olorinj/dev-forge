@@ -739,7 +739,7 @@ fn build_on_linux(
                 };
 
                 let gui_step = if build_gui {
-                    let cp_canonical = if is_single { String::new() } else { format!("cp \"$gb\" '/workspace/dist/{app_name}-gui-linux.x86_64'; ") };
+                    let cp_canonical = if is_single { String::new() } else { format!("cp \"$gb\" '/workspace/dist/{app_name}-gui-portable-linux.x86_64'; ") };
                     let sidecar_prep = if copy_bundles {
                         format!(
                             "if [ -f '/tmp/cargo-target/release/{app_name}' ]; then \
@@ -765,7 +765,7 @@ fn build_on_linux(
                         for gb in '/tmp/cargo-target/release/{gui_name}' '/tmp/cargo-target/release/{app_name}-gui' 'src-tauri/target/release/{gui_name}' 'target/release/{gui_name}'; do \
                             if [ -f \"$gb\" ]; then \
                                 {cp_canonical}\
-                                cp \"$gb\" '/workspace/dist/{app_name}-gui-{raw_ver}-linux.x86_64' 2>/dev/null || true; \
+                                cp \"$gb\" '/workspace/dist/{app_name}-gui-portable-{raw_ver}-linux.x86_64' 2>/dev/null || true; \
                                 chmod +x '/workspace/dist/{app_name}-gui-'* 2>/dev/null || true; \
                                 break; \
                             fi; \
@@ -1138,7 +1138,7 @@ fn build_on_windows(
                     } else {
                         ""
                     };
-                    let cp_canonical = if is_single { String::new() } else { format!("Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-windows.x86_64.exe' -Force; ") };
+                    let cp_canonical = if is_single { String::new() } else { format!("Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-portable-windows.x86_64.exe' -Force; ") };
 
                     format!(
                         "$frontendDir = $null; \
@@ -1211,7 +1211,7 @@ fn build_on_windows(
                             exit 1; \
                         }}; \
                         {cp_canonical}\
-                        Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-{raw_ver}-windows.x86_64.exe' -Force; \
+                        Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-portable-{raw_ver}-windows.x86_64.exe' -Force; \
                         {copy_bundles_ps}"
                     )
                 } else {

@@ -614,7 +614,7 @@ def build_on_linux(
                 if build_cli
                 else ""
             )
-            cp_gui_canonical = "" if is_single else f"    cp \"$gb\" '/workspace/dist/{app_name}-gui-linux.x86_64'; "
+            cp_gui_canonical = "" if is_single else f"    cp \"$gb\" '/workspace/dist/{app_name}-gui-portable-linux.x86_64'; "
             gui_step = (
                 f"echo '=== [dev-forge : Linux] Compilando GUI {gui_name} y Bundles ==='; "
                 f"if ! command -v cargo-tauri >/dev/null 2>&1; then "
@@ -628,7 +628,7 @@ def build_on_linux(
                 f"for gb in '/tmp/cargo-target/release/{gui_name}' '/tmp/cargo-target/release/{app_name}-gui' 'src-tauri/target/release/{gui_name}' 'target/release/{gui_name}'; do "
                 f"  if [ -f \"$gb\" ]; then "
                 f"{cp_gui_canonical}"
-                f"    cp \"$gb\" '/workspace/dist/{app_name}-gui-{raw_ver}-linux.x86_64' 2>/dev/null || true; "
+                f"    cp \"$gb\" '/workspace/dist/{app_name}-gui-portable-{raw_ver}-linux.x86_64' 2>/dev/null || true; "
                 f"    chmod +x '/workspace/dist/{app_name}-gui-'* 2>/dev/null || true; "
                 f"    break; "
                 f"  fi; "
@@ -966,7 +966,7 @@ def build_on_windows(
                 if build_cli
                 else ""
             )
-            cp_gui_canonical = "" if is_single else f"Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-windows.x86_64.exe' -Force; "
+            cp_gui_canonical = "" if is_single else f"Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-portable-windows.x86_64.exe' -Force; "
             gui_part = (
                 f"$frontendDir = $null; "
                 f"if (Test-Path 'C:\\workspace\\ui\\package.json') {{ $frontendDir = 'C:\\workspace\\ui' }} "
@@ -1033,7 +1033,7 @@ def build_on_windows(
                 f"  exit 1; "
                 f"}}; "
                 f"{cp_gui_canonical}"
-                f"Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-{raw_ver}-windows.x86_64.exe' -Force; "
+                f"Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-portable-{raw_ver}-windows.x86_64.exe' -Force; "
                 f"{copy_bundles_ps}"
                 if build_gui
                 else ""

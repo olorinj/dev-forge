@@ -203,19 +203,19 @@ class TestDevForge(unittest.TestCase):
             versioned_cli = f"{app}-{raw}-linux-amd64-cli"
             canonical_win_cli = f"{app}-windows-amd64.exe"
             versioned_win_cli = f"{app}-{raw}-windows-amd64.exe"
-            canonical_gui = f"{app}-gui-linux.x86_64"
-            versioned_gui = f"{app}-gui-{raw}-linux.x86_64"
-            canonical_win_gui = f"{app}-gui-windows.x86_64.exe"
-            versioned_win_gui = f"{app}-gui-{raw}-windows.x86_64.exe"
+            canonical_gui = f"{app}-gui-portable-linux.x86_64"
+            versioned_gui = f"{app}-gui-portable-{raw}-linux.x86_64"
+            canonical_win_gui = f"{app}-gui-portable-windows.x86_64.exe"
+            versioned_win_gui = f"{app}-gui-portable-{raw}-windows.x86_64.exe"
 
             self.assertEqual(canonical_cli, "lexishield-linux-amd64-cli")
             self.assertEqual(versioned_cli, "lexishield-2.0.1-linux-amd64-cli")
             self.assertEqual(canonical_win_cli, "lexishield-windows-amd64.exe")
             self.assertEqual(versioned_win_cli, "lexishield-2.0.1-windows-amd64.exe")
-            self.assertEqual(canonical_gui, "lexishield-gui-linux.x86_64")
-            self.assertEqual(versioned_gui, "lexishield-gui-2.0.1-linux.x86_64")
-            self.assertEqual(canonical_win_gui, "lexishield-gui-windows.x86_64.exe")
-            self.assertEqual(versioned_win_gui, "lexishield-gui-2.0.1-windows.x86_64.exe")
+            self.assertEqual(canonical_gui, "lexishield-gui-portable-linux.x86_64")
+            self.assertEqual(versioned_gui, "lexishield-gui-portable-2.0.1-linux.x86_64")
+            self.assertEqual(canonical_win_gui, "lexishield-gui-portable-windows.x86_64.exe")
+            self.assertEqual(versioned_win_gui, "lexishield-gui-portable-2.0.1-windows.x86_64.exe")
 
 
     def test_forge_dir_isolation_from_client_vagrantfile(self):
