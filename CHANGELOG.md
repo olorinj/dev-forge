@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Ampliación de `resolve_box` para detectar automáticamente boxes instaladas con cualquiera de los prefijos locales (`olorinj/dev-forge-*`, `dev-forge/dev-forge-*`, `dev-forge-*` y `olorinj/forge-*`), evitando el fallback involuntario a imágenes base upstream (`bento/debian-12` / `gusztavvargadr/windows-server-2022-standard-core`) y la re-ejecución innecesaria de Ansible.
 
 ### Changed
-- **Nomenclatura de binarios CLI alineada con GitHub Actions**:
-  - Ajuste de los nombres de artefactos CLI generados en `dist/` (Rust y Python) a `<app>-linux-amd64-cli` en Linux y `<app>-windows-amd64.exe` (sin sufijo `-cli`) en Windows, manteniendo intactos los nombres de binarios GUI e instaladores (`.msi`, `.deb`, `.AppImage`, `.dmg`).
+- **Nomenclatura de binarios CLI y GUI portables**:
+  - Ajuste de los nombres de artefactos CLI generados en `dist/` (Rust y Python) a `<app>-linux-amd64-cli` en Linux y `<app>-windows-amd64.exe` (sin sufijo `-cli`) en Windows.
+  - Incorporación del sufijo `-portable` en los binarios GUI portables (`<app>-gui-portable-linux.x86_64` y `<app>-gui-portable-windows.x86_64.exe`), manteniendo intactos los nombres de instaladores (`.msi`, `.deb`, `.rpm`, `.AppImage`, `.dmg`).
 
 ### Added
 - **Arquitectura CLI-First con Shim Launcher y Symlinks (Patrón Dual-Binary Launcher)**:
