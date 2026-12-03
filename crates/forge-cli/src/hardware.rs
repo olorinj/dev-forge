@@ -21,8 +21,9 @@ pub struct HostProfile {
 
 impl HostProfile {
     pub fn detect() -> Self {
-        let mut sys = System::new_all();
-        sys.refresh_all();
+        let mut sys = System::new();
+        sys.refresh_cpu_all();
+        sys.refresh_memory();
 
         let os = if cfg!(target_os = "windows") {
             "Windows".to_string()

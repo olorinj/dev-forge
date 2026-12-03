@@ -31,17 +31,27 @@ Gracias a su trabajo ha sido posible consolidar las custom boxes de DevForge en 
 
 ---
 
-## Flujo de trabajo
+## Flujo de trabajo y arquitectura multibinario
 
 ```mermaid
-flowchart LR
-    Proyecto["📁 Cualquier Proyecto Cliente<br/>(Rust / Java / Python / Go)"] --> CLI["⚡ dev-forge CLI"]
+flowchart TD
+    User(["👤 Usuario invoca dev-forge"]) --> Shim["⚡ Lanzador shim: dev-forge"]
+    Shim -->|Subcomando o --cli| CLI["🖥 dev-forge-cli<br/>(CLI puro sin dependencias GUI)"]
+    Shim -->|Sin argumentos + pantalla / --gui| GUI["🎨 dev-forge-gui<br/>(Interfaz nativa Rust egui/eframe)"]
+    GUI -->|Ejecución asíncrona| CLI
     CLI --> LinuxVM["🐧 forge-linux<br/>(Linux / macOS)"]
-    CLI --> WinVM["🪟 forge-windows<br/>(MSVC / WiX / InnoSetup)"]
+    CLI --> WinVM["🪟 forge-windows<br/>(MSVC / WiX / Tauri)"]
     CLI --> RunnerVM["🤖 forge-runner<br/>(Docker / GitLab Runner)"]
-    LinuxVM --> Dist["📦 dist/<br/>(Binarios generados)"]
+    LinuxVM --> Dist["📦 dist/<br/>(Binarios e instaladores)"]
     WinVM --> Dist
 ```
+
+### Interfaz gráfica de escritorio (`dev-forge-gui`)
+A partir de la versión **1.0.0**, `dev-forge` incorpora una interfaz gráfica nativa ultraligera construida en Rust con `egui` / `eframe` (sin requerir WebKit ni Node.js):
+- **Barras contextuales adaptativas (Tier 1 y Tier 2)**: acceso en 1 clic a proyecto activo, destino, componente, empaquetado y control de VMs/boxes, con modo lienzo limpio (`F11`) y ayuda contextual (`❔` / `F1`).
+- **Multiidioma automático (i18n)**: detecta el idioma del sistema operativo y ofrece soporte nativo en **español (`es`)**, **inglés (`en`)**, **chino simplificado (`zh`)**, **alemán (`de`)** y **francés (`fr`)**, persistiendo preferencias en `~/.dev-forge/config.toml`.
+- **Tema oscuro y claro de alto contraste** (contrato visual en [`DESIGN.md`](DESIGN.md)) e icono minimalista de forja integrado en la barra superior, ayuda contextual y ejecutables `.exe` de Windows.
+- **Dock inferior persistente**: estado en tiempo real, botón directo de compilación (`F5`) / cancelación y consola integrada acotada a 500 líneas (FIFO).
 
 ---
 

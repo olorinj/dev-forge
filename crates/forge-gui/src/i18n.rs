@@ -1,0 +1,768 @@
+//! Multi-language internationalization (i18n) module for `dev-forge-gui`.
+//!
+//! Automatically detects the operating system language and provides built-in
+//! pure UTF-8 dictionaries for the 5 primary languages in computing:
+//! Spanish (`es`), English (`en`), Simplified Chinese (`zh`), German (`de`), and French (`fr`).
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Language {
+    Es,
+    En,
+    Zh,
+    De,
+    Fr,
+}
+
+impl Language {
+    pub const ALL: [Language; 5] = [
+        Language::Es,
+        Language::En,
+        Language::Zh,
+        Language::De,
+        Language::Fr,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Es => "es",
+            Self::En => "en",
+            Self::Zh => "zh",
+            Self::De => "de",
+            Self::Fr => "fr",
+        }
+    }
+
+    pub fn short_badge(self) -> &'static str {
+        match self {
+            Self::Es => "ES",
+            Self::En => "EN",
+            Self::Zh => "中文",
+            Self::De => "DE",
+            Self::Fr => "FR",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Es => "Español",
+            Self::En => "English",
+            Self::Zh => "简体中文",
+            Self::De => "Deutsch",
+            Self::Fr => "Français",
+        }
+    }
+
+    pub fn from_code(raw: &str) -> Option<Self> {
+        let norm = raw.trim().to_lowercase();
+        let prefix = norm
+            .split(['_', '-', '.', '@'])
+            .next()
+            .unwrap_or(norm.as_str());
+        match prefix {
+            "es" => Some(Self::Es),
+            "en" | "c" | "posix" => {
+                if prefix == "en" {
+                    Some(Self::En)
+                } else {
+                    None
+                }
+            }
+            "zh" => Some(Self::Zh),
+            "de" => Some(Self::De),
+            "fr" => Some(Self::Fr),
+            _ => None,
+        }
+    }
+
+    /// Detects the active OS language from standard environment variables or platform locale.
+    pub fn detect_os_language() -> Self {
+        for var in ["FORGE_LANG", "LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"] {
+            if let Ok(val) = std::env::var(var) {
+                for token in val.split(':') {
+                    if let Some(lang) = Self::from_code(token) {
+                        return lang;
+                    }
+                }
+            }
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(out) = std::process::Command::new("defaults")
+                .args(["read", "-g", "AppleLocale"])
+                .output()
+            {
+                if out.status.success() {
+                    let s = String::from_utf8_lossy(&out.stdout);
+                    if let Some(lang) = Self::from_code(&s) {
+                        return lang;
+                    }
+                }
+            }
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(out) = std::process::Command::new("powershell")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "(Get-Culture).Name",
+                ])
+                .output()
+            {
+                if out.status.success() {
+                    let s = String::from_utf8_lossy(&out.stdout);
+                    if let Some(lang) = Self::from_code(&s) {
+                        return lang;
+                    }
+                }
+            }
+        }
+
+        Self::En
+    }
+
+    pub fn tr(self) -> &'static Translations {
+        match self {
+            Self::Es => &ES,
+            Self::En => &EN,
+            Self::Zh => &ZH,
+            Self::De => &DE,
+            Self::Fr => &FR,
+        }
+    }
+}
+
+pub struct Translations {
+    pub app_subtitle: &'static str,
+    // Navigation tabs
+    pub nav_build: &'static str,
+    pub nav_vms: &'static str,
+    pub nav_boxes: &'static str,
+    pub nav_settings: &'static str,
+
+    // Tier 1 Universal Toolbar
+    pub project_label: &'static str,
+    pub browse_btn: &'static str,
+    pub build_shortcut_btn: &'static str,
+    pub clean_canvas_tip: &'static str,
+    pub exit_clean_canvas: &'static str,
+    pub theme_dark_tip: &'static str,
+    pub theme_light_tip: &'static str,
+    pub help_tip: &'static str,
+
+    // Tier 2 Adaptive Context Toolbar
+    pub ctx_target: &'static str,
+    pub ctx_component: &'static str,
+    pub ctx_package: &'static str,
+    pub ctx_profile: &'static str,
+    pub opt_all: &'static str,
+    pub opt_single: &'static str,
+
+    // Build view
+    pub build_heading: &'static str,
+    pub detected_project_card: &'static str,
+    pub field_path: &'static str,
+    pub field_stack: &'static str,
+    pub field_version: &'static str,
+    pub opt_keep_vm: &'static str,
+    pub opt_clean_cache: &'static str,
+    pub dist_heading: &'static str,
+    pub dist_empty: &'static str,
+    pub open_dist_btn: &'static str,
+    pub refresh_btn: &'static str,
+
+    // VMs view
+    pub vms_heading: &'static str,
+    pub vms_desc: &'static str,
+    pub vm_running: &'static str,
+    pub vm_stopped: &'static str,
+    pub vm_not_created: &'static str,
+    pub vm_up_btn: &'static str,
+    pub vm_halt_btn: &'static str,
+    pub vm_compact_btn: &'static str,
+    pub vm_ide_btn: &'static str,
+
+    // Boxes & Storage view
+    pub boxes_heading: &'static str,
+    pub boxes_desc: &'static str,
+    pub box_dir_label: &'static str,
+    pub box_package_btn: &'static str,
+    pub box_install_btn: &'static str,
+    pub box_rebuild_btn: &'static str,
+    pub boxes_installed_card: &'static str,
+    pub boxes_none: &'static str,
+    pub storage_card: &'static str,
+    pub free_of: &'static str,
+
+    // Settings & Diagnostics view
+    pub settings_heading: &'static str,
+    pub defaults_card: &'static str,
+    pub lang_label: &'static str,
+    pub lang_auto: &'static str,
+    pub staging_dir_label: &'static str,
+    pub save_defaults_btn: &'static str,
+    pub reset_defaults_btn: &'static str,
+    pub tune_host_btn: &'static str,
+    pub diag_card: &'static str,
+    pub diag_desc: &'static str,
+    pub run_doctor_btn: &'static str,
+    pub clean_compiler_cache_btn: &'static str,
+
+    // Persistent Bottom Dock
+    pub status_ready: &'static str,
+    pub status_running: &'static str,
+    pub status_ok: &'static str,
+    pub status_failed: &'static str,
+    pub toggle_logs_btn: &'static str,
+    pub clear_logs_btn: &'static str,
+    pub build_now_btn: &'static str,
+    pub cancel_btn: &'static str,
+
+    // Folder picker dialog
+    pub picker_title: &'static str,
+    pub picker_current: &'static str,
+    pub picker_up: &'static str,
+    pub picker_select: &'static str,
+    pub picker_close: &'static str,
+
+    // Contextual Help Modal
+    pub help_modal_title: &'static str,
+    pub help_shortcuts_title: &'static str,
+    pub help_shortcuts_body: &'static str,
+    pub help_build_title: &'static str,
+    pub help_build_body: &'static str,
+    pub help_vms_title: &'static str,
+    pub help_vms_body: &'static str,
+    pub help_boxes_title: &'static str,
+    pub help_boxes_body: &'static str,
+    pub help_settings_title: &'static str,
+    pub help_settings_body: &'static str,
+}
+
+pub static ES: Translations = Translations {
+    app_subtitle: "Forja universal de compilación offline multilenguaje",
+    nav_build: "Compilar",
+    nav_vms: "Máquinas (VMs)",
+    nav_boxes: "Boxes y discos",
+    nav_settings: "Ajustes",
+
+    project_label: "Proyecto:",
+    browse_btn: "Explorar…",
+    build_shortcut_btn: "▶ Compilar (F5)",
+    clean_canvas_tip: "Modo lienzo limpio (F11)",
+    exit_clean_canvas: "Mostrar barras (F11)",
+    theme_dark_tip: "Cambiar a tema oscuro",
+    theme_light_tip: "Cambiar a tema claro",
+    help_tip: "Ayuda contextual (F1)",
+
+    ctx_target: "Destino:",
+    ctx_component: "Componente:",
+    ctx_package: "Empaque:",
+    ctx_profile: "Perfil:",
+    opt_all: "Todos",
+    opt_single: "Único",
+
+    build_heading: "Compilación de proyecto",
+    detected_project_card: "Detección automática del proyecto",
+    field_path: "Ruta activa:",
+    field_stack: "Tecnología:",
+    field_version: "Versión:",
+    opt_keep_vm: "Mantener máquina virtual encendida al terminar (--keep-vm)",
+    opt_clean_cache: "Limpiar artefactos intermedios antes de compilar (--clean)",
+    dist_heading: "Artefactos generados en dist/",
+    dist_empty: "Todavía no hay binarios ni paquetes en la carpeta dist/ de este proyecto.",
+    open_dist_btn: "Abrir carpeta dist/",
+    refresh_btn: "Actualizar",
+
+    vms_heading: "Estado y control de máquinas virtuales",
+    vms_desc: "Gestiona los nodos aislados de compilación en modo headless sobre VirtualBox.",
+    vm_running: "En ejecución",
+    vm_stopped: "Detenida",
+    vm_not_created: "No creada",
+    vm_up_btn: "Arrancar (Up)",
+    vm_halt_btn: "Detener (Halt)",
+    vm_compact_btn: "Compactar VDI",
+    vm_ide_btn: "VS Code Remote",
+
+    boxes_heading: "Boxes pre-compiladas y almacenamiento",
+    boxes_desc: "Empaqueta o reutiliza imágenes .box en unidades locales o externas sin pasar por Ansible.",
+    box_dir_label: "Carpeta de archivos .box:",
+    box_package_btn: "Empaquetar box",
+    box_install_btn: "Instalar .box",
+    box_rebuild_btn: "Reconstruir box",
+    boxes_installed_card: "Boxes registradas en Vagrant",
+    boxes_none: "No se detectaron boxes registradas o Vagrant no está disponible.",
+    storage_card: "Espacio disponible en unidades montadas",
+    free_of: "libres de",
+
+    settings_heading: "Ajustes predeterminados y diagnóstico",
+    defaults_card: "Preferencias por defecto (~/.dev-forge/config.toml)",
+    lang_label: "Idioma de la interfaz:",
+    lang_auto: "Automático (según sistema operativo)",
+    staging_dir_label: "Carpeta temporal de staging (compactación):",
+    save_defaults_btn: "Guardar predeterminados",
+    reset_defaults_btn: "Restablecer valores",
+    tune_host_btn: "Auto-dimensionar host (tune)",
+    diag_card: "Diagnóstico y depuración",
+    diag_desc: "Herramientas de verificación pre-vuelo del hipervisor, red, KVM y caché persistente.",
+    run_doctor_btn: "Ejecutar diagnóstico (doctor)",
+    clean_compiler_cache_btn: "Vaciar caché de compiladores",
+
+    status_ready: "Listo",
+    status_running: "Ejecutando tarea en segundo plano…",
+    status_ok: "Operación completada con éxito",
+    status_failed: "La operación terminó con errores",
+    toggle_logs_btn: "Consola",
+    clear_logs_btn: "Limpiar",
+    build_now_btn: "▶ Compilar ahora",
+    cancel_btn: "✖ Cancelar",
+
+    picker_title: "Seleccionar carpeta",
+    picker_current: "Carpeta actual:",
+    picker_up: "⬆ Subir nivel",
+    picker_select: "Seleccionar esta carpeta",
+    picker_close: "Cancelar",
+
+    help_modal_title: "Ayuda contextual de dev-forge",
+    help_shortcuts_title: "Atajos rápidos de teclado",
+    help_shortcuts_body: "• F5: Iniciar compilación inmediata con las opciones activas.\n• F11: Alternar modo lienzo limpio (ocultar barras superiores).\n• F1: Abrir esta ayuda contextual según la vista activa.\n• Esc: Cerrar ventanas emergentes.",
+    help_build_title: "Vista: Compilar proyecto",
+    help_build_body: "1. Selecciona un proyecto reciente o pulsa «Explorar…» en la barra superior.\n2. Ajusta el destino (Linux, Windows, macOS o Todos), el componente (CLI, GUI o Todos) y el formato de salida en la barra contextual.\n3. Pulsa «Compilar ahora» (o F5). Los binarios CLI (<app>-linux-amd64-cli / <app>-windows-amd64.exe), GUI portables (-gui-portable-) e instaladores aparecerán en dist/.",
+    help_vms_title: "Vista: Máquinas virtuales (VMs)",
+    help_vms_body: "• forge-linux: Nodo Debian 12 headless para compilación en Linux.\n• forge-windows: Nodo Windows Server Core para MSVC, WiX y Tauri.\n• forge-runner: Nodo aislado para verificación de pipelines CI/CD.\nUsa «Compactar VDI» para reclamar espacio físico en el disco anfitrión.",
+    help_boxes_title: "Vista: Boxes y almacenamiento",
+    help_boxes_body: "Permite guardar o instalar archivos .box pre-compilados en unidades externas (por ejemplo discos USB) para crear máquinas listas en segundos sin volver a ejecutar el aprovisionamiento de Ansible.",
+    help_settings_title: "Vista: Ajustes y diagnóstico",
+    help_settings_body: "Guarda tus valores predeterminados en ~/.dev-forge/config.toml (idioma, tema, perfil de compilación y carpetas). Desde la tarjeta «Diagnóstico y depuración» puedes lanzar dev-forge doctor para verificar VT-x/AMD-V, KVM, puertos y VirtualBox.",
+};
+
+pub static EN: Translations = Translations {
+    app_subtitle: "Universal offline multi-language build forge",
+    nav_build: "Build",
+    nav_vms: "Machines (VMs)",
+    nav_boxes: "Boxes & disks",
+    nav_settings: "Settings",
+
+    project_label: "Project:",
+    browse_btn: "Browse…",
+    build_shortcut_btn: "▶ Build (F5)",
+    clean_canvas_tip: "Clean canvas mode (F11)",
+    exit_clean_canvas: "Show toolbars (F11)",
+    theme_dark_tip: "Switch to dark theme",
+    theme_light_tip: "Switch to light theme",
+    help_tip: "Contextual help (F1)",
+
+    ctx_target: "Target:",
+    ctx_component: "Component:",
+    ctx_package: "Package:",
+    ctx_profile: "Profile:",
+    opt_all: "All",
+    opt_single: "Single",
+
+    build_heading: "Project compilation",
+    detected_project_card: "Automatic project detection",
+    field_path: "Active path:",
+    field_stack: "Stack:",
+    field_version: "Version:",
+    opt_keep_vm: "Keep virtual machine running after build (--keep-vm)",
+    opt_clean_cache: "Clean intermediate artifacts before building (--clean)",
+    dist_heading: "Generated artifacts in dist/",
+    dist_empty: "No binaries or packages found in this project's dist/ directory yet.",
+    open_dist_btn: "Open dist/ folder",
+    refresh_btn: "Refresh",
+
+    vms_heading: "Virtual machine status & control",
+    vms_desc: "Manage isolated headless build nodes running on VirtualBox.",
+    vm_running: "Running",
+    vm_stopped: "Stopped",
+    vm_not_created: "Not created",
+    vm_up_btn: "Start (Up)",
+    vm_halt_btn: "Stop (Halt)",
+    vm_compact_btn: "Compact VDI",
+    vm_ide_btn: "VS Code Remote",
+
+    boxes_heading: "Pre-baked boxes & storage",
+    boxes_desc: "Package or reuse .box images on local or external drives without re-running Ansible.",
+    box_dir_label: ".box files directory:",
+    box_package_btn: "Package box",
+    box_install_btn: "Install .box",
+    box_rebuild_btn: "Rebuild box",
+    boxes_installed_card: "Vagrant registered boxes",
+    boxes_none: "No registered boxes detected or Vagrant is unavailable.",
+    storage_card: "Available space on mounted drives",
+    free_of: "free of",
+
+    settings_heading: "Default settings & diagnostics",
+    defaults_card: "Default preferences (~/.dev-forge/config.toml)",
+    lang_label: "Interface language:",
+    lang_auto: "Automatic (match operating system)",
+    staging_dir_label: "Temporary staging folder (compaction):",
+    save_defaults_btn: "Save defaults",
+    reset_defaults_btn: "Reset defaults",
+    tune_host_btn: "Auto-tune host (tune)",
+    diag_card: "Diagnostics & debugging",
+    diag_desc: "Pre-flight verification tools for hypervisor, networking, KVM, and persistent cache.",
+    run_doctor_btn: "Run diagnostics (doctor)",
+    clean_compiler_cache_btn: "Clean compiler cache",
+
+    status_ready: "Ready",
+    status_running: "Running background task…",
+    status_ok: "Operation completed successfully",
+    status_failed: "Operation finished with errors",
+    toggle_logs_btn: "Console",
+    clear_logs_btn: "Clear",
+    build_now_btn: "▶ Build now",
+    cancel_btn: "✖ Cancel",
+
+    picker_title: "Select folder",
+    picker_current: "Current folder:",
+    picker_up: "⬆ Parent folder",
+    picker_select: "Select this folder",
+    picker_close: "Cancel",
+
+    help_modal_title: "dev-forge contextual help",
+    help_shortcuts_title: "Keyboard shortcuts",
+    help_shortcuts_body: "• F5: Start build immediately with active options.\n• F11: Toggle clean canvas mode (hide top toolbars).\n• F1: Open contextual help for the active view.\n• Esc: Close modal dialogs.",
+    help_build_title: "View: Project compilation",
+    help_build_body: "1. Pick a recent project or click 'Browse…' in the top bar.\n2. Choose Target (Linux, Windows, macOS, or All), Component (CLI, GUI, or All), and Package format in the context bar.\n3. Click 'Build now' (or F5). CLI binaries (<app>-linux-amd64-cli / <app>-windows-amd64.exe), portable GUI binaries (-gui-portable-), and installers will appear in dist/.",
+    help_vms_title: "View: Virtual machines (VMs)",
+    help_vms_body: "• forge-linux: Headless Debian 12 node for Linux builds.\n• forge-windows: Windows Server Core node for MSVC, WiX, and Tauri.\n• forge-runner: Isolated node for CI/CD pipeline verification.\nUse 'Compact VDI' to reclaim physical disk space on the host.",
+    help_boxes_title: "View: Boxes & storage",
+    help_boxes_body: "Save or install pre-baked .box archives on external drives (such as USB SSD/HDD) to spin up ready-to-build VMs in seconds without running Ansible provisioning again.",
+    help_settings_title: "View: Settings & diagnostics",
+    help_settings_body: "Persist your default preferences in ~/.dev-forge/config.toml (language, theme, build profile, and directories). Use the 'Diagnostics & debugging' card to run dev-forge doctor.",
+};
+
+pub static ZH: Translations = Translations {
+    app_subtitle: "通用离线多语言编译锻造平台",
+    nav_build: "构建编译",
+    nav_vms: "虚拟机 (VMs)",
+    nav_boxes: "镜像与存储",
+    nav_settings: "设置与诊断",
+
+    project_label: "项目:",
+    browse_btn: "浏览…",
+    build_shortcut_btn: "▶ 构建 (F5)",
+    clean_canvas_tip: "纯净画布模式 (F11)",
+    exit_clean_canvas: "显示工具栏 (F11)",
+    theme_dark_tip: "切换至深色主题",
+    theme_light_tip: "切换至浅色主题",
+    help_tip: "上下文帮助 (F1)",
+
+    ctx_target: "目标平台:",
+    ctx_component: "组件:",
+    ctx_package: "打包格式:",
+    ctx_profile: "构建模式:",
+    opt_all: "全部",
+    opt_single: "单文件",
+
+    build_heading: "项目构建与打包",
+    detected_project_card: "项目自动识别",
+    field_path: "当前路径:",
+    field_stack: "技术栈:",
+    field_version: "版本号:",
+    opt_keep_vm: "构建完成后保持虚拟机运行 (--keep-vm)",
+    opt_clean_cache: "构建前清理中间缓存 (--clean)",
+    dist_heading: "dist/ 已生成产物",
+    dist_empty: "当前项目的 dist/ 目录中暂无构建产物。",
+    open_dist_btn: "打开 dist/ 目录",
+    refresh_btn: "刷新",
+
+    vms_heading: "虚拟机状态与控制",
+    vms_desc: "管理基于 VirtualBox 的隔离无头编译节点。",
+    vm_running: "运行中",
+    vm_stopped: "已停止",
+    vm_not_created: "未创建",
+    vm_up_btn: "启动 (Up)",
+    vm_halt_btn: "停止 (Halt)",
+    vm_compact_btn: "压缩 VDI",
+    vm_ide_btn: "VS Code 远程",
+
+    boxes_heading: "预构建 Box 镜像与存储",
+    boxes_desc: "在本地或外部磁盘上打包或复用 .box 镜像，无需重复运行 Ansible。",
+    box_dir_label: ".box 存放目录:",
+    box_package_btn: "打包镜像",
+    box_install_btn: "安装 .box",
+    box_rebuild_btn: "重建镜像",
+    boxes_installed_card: "Vagrant 已注册镜像",
+    boxes_none: "未检测到已注册镜像或 Vagrant 不可用。",
+    storage_card: "已挂载磁盘可用空间",
+    free_of: "可用 / 共",
+
+    settings_heading: "默认设置与环境诊断",
+    defaults_card: "默认首选项 (~/.dev-forge/config.toml)",
+    lang_label: "界面语言:",
+    lang_auto: "自动（跟随操作系统）",
+    staging_dir_label: "临时中转目录 (磁盘压缩):",
+    save_defaults_btn: "保存默认设置",
+    reset_defaults_btn: "重置设置",
+    tune_host_btn: "自动调优宿主机 (tune)",
+    diag_card: "诊断与调试",
+    diag_desc: "虚拟化硬件、网络端口、KVM 及持久缓存的预检工具。",
+    run_doctor_btn: "运行环境诊断 (doctor)",
+    clean_compiler_cache_btn: "清理编译器缓存",
+
+    status_ready: "就绪",
+    status_running: "正在后台执行任务…",
+    status_ok: "操作成功完成",
+    status_failed: "操作执行失败",
+    toggle_logs_btn: "日志控制台",
+    clear_logs_btn: "清空",
+    build_now_btn: "▶ 立即构建",
+    cancel_btn: "✖ 取消",
+
+    picker_title: "选择文件夹",
+    picker_current: "当前目录:",
+    picker_up: "⬆ 上一级",
+    picker_select: "选择此目录",
+    picker_close: "取消",
+
+    help_modal_title: "dev-forge 上下文帮助",
+    help_shortcuts_title: "键盘快捷键",
+    help_shortcuts_body: "• F5: 使用当前选项立即开始构建。\n• F11: 切换纯净画布模式（隐藏顶部工具栏）。\n• F1: 打开当前页面的上下文帮助。\n• Esc: 关闭弹窗。",
+    help_build_title: "视图：构建编译",
+    help_build_body: "1. 在顶部选择最近项目或点击“浏览…”选择目录。\n2. 在上下文工具栏选择目标平台、组件（CLI / GUI）和打包格式。\n3. 点击“立即构建”（或按 F5），构建完成的产物将输出到 dist/ 目录。",
+    help_vms_title: "视图：虚拟机 (VMs)",
+    help_vms_body: "• forge-linux: Debian 12 无头 Linux 编译节点。\n• forge-windows: Windows Server Core 编译节点。\n• forge-runner: 隔离 CI/CD 验证节点。\n点击“压缩 VDI”可回收宿主机磁盘空间。",
+    help_boxes_title: "视图：镜像与存储",
+    help_boxes_body: "可将预配置的 .box 镜像保存到外置硬盘，随时快速导入创建虚拟机，无需重新执行 Ansible 配置。",
+    help_settings_title: "视图：设置与诊断",
+    help_settings_body: "在 ~/.dev-forge/config.toml 中保存默认配置，并通过“诊断与调试”卡片运行 dev-forge doctor 检查宿主机环境。",
+};
+
+pub static DE: Translations = Translations {
+    app_subtitle: "Universelle mehrsprachige Offline-Build-Schmiede",
+    nav_build: "Kompilieren",
+    nav_vms: "Maschinen (VMs)",
+    nav_boxes: "Boxes & Speicher",
+    nav_settings: "Einstellungen",
+
+    project_label: "Projekt:",
+    browse_btn: "Durchsuchen…",
+    build_shortcut_btn: "▶ Build (F5)",
+    clean_canvas_tip: "Fokusmodus umschalten (F11)",
+    exit_clean_canvas: "Leisten anzeigen (F11)",
+    theme_dark_tip: "Zum dunklen Design wechseln",
+    theme_light_tip: "Zum hellen Design wechseln",
+    help_tip: "Kontexthilfe (F1)",
+
+    ctx_target: "Ziel:",
+    ctx_component: "Komponente:",
+    ctx_package: "Paket:",
+    ctx_profile: "Profil:",
+    opt_all: "Alle",
+    opt_single: "Einzeln",
+
+    build_heading: "Projektkompilierung",
+    detected_project_card: "Automatische Projekterkennung",
+    field_path: "Aktiver Pfad:",
+    field_stack: "Technologie:",
+    field_version: "Version:",
+    opt_keep_vm: "Virtuelle Maschine nach dem Build eingeschaltet lassen (--keep-vm)",
+    opt_clean_cache: "Zwischenartefakte vor dem Build bereinigen (--clean)",
+    dist_heading: "Erstellte Artefakte in dist/",
+    dist_empty: "Noch keine Binärdateien oder Pakete im Ordner dist/ vorhanden.",
+    open_dist_btn: "Ordner dist/ öffnen",
+    refresh_btn: "Aktualisieren",
+
+    vms_heading: "Status und Steuerung virtueller Maschinen",
+    vms_desc: "Verwalten Sie isolierte Headless-Build-Knoten unter VirtualBox.",
+    vm_running: "Aktiv",
+    vm_stopped: "Gestoppt",
+    vm_not_created: "Nicht erstellt",
+    vm_up_btn: "Starten (Up)",
+    vm_halt_btn: "Stoppen (Halt)",
+    vm_compact_btn: "VDI komprimieren",
+    vm_ide_btn: "VS Code Remote",
+
+    boxes_heading: "Vorkompilierte Boxes & Speicher",
+    boxes_desc: "Verpacken oder installieren Sie .box-Abbilder auf lokalen oder externen Laufwerken ohne Ansible-Neulauf.",
+    box_dir_label: "Ordner für .box-Dateien:",
+    box_package_btn: "Box verpacken",
+    box_install_btn: ".box installieren",
+    box_rebuild_btn: "Box neu bauen",
+    boxes_installed_card: "In Vagrant registrierte Boxes",
+    boxes_none: "Keine registrierten Boxes gefunden oder Vagrant nicht verfügbar.",
+    storage_card: "Freier Speicherplatz auf Laufwerken",
+    free_of: "frei von",
+
+    settings_heading: "Standardeinstellungen & Diagnose",
+    defaults_card: "Standardvorgaben (~/.dev-forge/config.toml)",
+    lang_label: "Oberflächensprache:",
+    lang_auto: "Automatisch (Betriebssystemsprache)",
+    staging_dir_label: "Temporärer Staging-Ordner (Komprimierung):",
+    save_defaults_btn: "Standards speichern",
+    reset_defaults_btn: "Zurücksetzen",
+    tune_host_btn: "Host automatisch anpassen (tune)",
+    diag_card: "Diagnose und Fehlersuche",
+    diag_desc: "Vorabprüfung für Hypervisor, Netzwerkports, KVM und persistenten Cache.",
+    run_doctor_btn: "Diagnose ausführen (doctor)",
+    clean_compiler_cache_btn: "Compiler-Cache leeren",
+
+    status_ready: "Bereit",
+    status_running: "Hintergrundaufgabe läuft…",
+    status_ok: "Vorgang erfolgreich abgeschlossen",
+    status_failed: "Vorgang mit Fehlern beendet",
+    toggle_logs_btn: "Konsole",
+    clear_logs_btn: "Leeren",
+    build_now_btn: "▶ Jetzt kompilieren",
+    cancel_btn: "✖ Abbrechen",
+
+    picker_title: "Ordner auswählen",
+    picker_current: "Aktueller Ordner:",
+    picker_up: "⬆ Übergeordneter Ordner",
+    picker_select: "Diesen Ordner wählen",
+    picker_close: "Abbrechen",
+
+    help_modal_title: "Kontexthilfe — dev-forge",
+    help_shortcuts_title: "Tastenkombinationen",
+    help_shortcuts_body: "• F5: Kompilierung sofort starten.\n• F11: Fokusmodus umschalten.\n• F1: Kontexthilfe zur aktuellen Ansicht öffnen.\n• Esc: Dialogfenster schließen.",
+    help_build_title: "Ansicht: Projekt kompilieren",
+    help_build_body: "1. Wählen Sie oben ein Projekt aus oder klicken Sie auf „Durchsuchen…“.\n2. Passen Sie Zielplattform, Komponente und Paketformat in der Kontextleiste an.\n3. Klicken Sie auf „Jetzt kompilieren“ (F5). Alle Artefakte erscheinen in dist/.",
+    help_vms_title: "Ansicht: Virtuelle Maschinen (VMs)",
+    help_vms_body: "• forge-linux: Headless Debian-12-Build-Knoten.\n• forge-windows: Windows-Server-Core-Knoten für MSVC, WiX und Tauri.\n• forge-runner: Isolierter CI/CD-Runner.\nNutzen Sie „VDI komprimieren“, um Speicherplatz freizugeben.",
+    help_boxes_title: "Ansicht: Boxes & Speicher",
+    help_boxes_body: "Speichern oder installieren Sie fertige .box-Dateien auf externen USB-Laufwerken, um VMs sofort ohne erneutes Ansible-Provisioning bereitzustellen.",
+    help_settings_title: "Ansicht: Einstellungen & Diagnose",
+    help_settings_body: "Speichern Sie Ihre Standardwerte in ~/.dev-forge/config.toml und prüfen Sie mit „Diagnose ausführen (doctor)“ Hypervisor, KVM und Ports.",
+};
+
+pub static FR: Translations = Translations {
+    app_subtitle: "Forge universelle de compilation hors ligne multilingue",
+    nav_build: "Compiler",
+    nav_vms: "Machines (VMs)",
+    nav_boxes: "Boxes et disques",
+    nav_settings: "Paramètres",
+
+    project_label: "Projet :",
+    browse_btn: "Parcourir…",
+    build_shortcut_btn: "▶ Compiler (F5)",
+    clean_canvas_tip: "Mode canevas épuré (F11)",
+    exit_clean_canvas: "Afficher les barres (F11)",
+    theme_dark_tip: "Passer au thème sombre",
+    theme_light_tip: "Passer au thème clair",
+    help_tip: "Aide contextuelle (F1)",
+
+    ctx_target: "Cible :",
+    ctx_component: "Composant :",
+    ctx_package: "Format :",
+    ctx_profile: "Profil :",
+    opt_all: "Tous",
+    opt_single: "Unique",
+
+    build_heading: "Compilation du projet",
+    detected_project_card: "Détection automatique du projet",
+    field_path: "Chemin actif :",
+    field_stack: "Technologie :",
+    field_version: "Version :",
+    opt_keep_vm: "Garder la machine virtuelle allumée après la compilation (--keep-vm)",
+    opt_clean_cache: "Nettoyer les artefacts intermédiaires avant de compiler (--clean)",
+    dist_heading: "Artefacts générés dans dist/",
+    dist_empty: "Aucun binaire ou paquet généré dans le dossier dist/ pour le moment.",
+    open_dist_btn: "Ouvrir le dossier dist/",
+    refresh_btn: "Actualiser",
+
+    vms_heading: "État et contrôle des machines virtuelles",
+    vms_desc: "Gérez les nœuds de compilation isolés en mode headless sur VirtualBox.",
+    vm_running: "En cours",
+    vm_stopped: "Arrêtée",
+    vm_not_created: "Non créée",
+    vm_up_btn: "Démarrer (Up)",
+    vm_halt_btn: "Arrêter (Halt)",
+    vm_compact_btn: "Compacter VDI",
+    vm_ide_btn: "VS Code Remote",
+
+    boxes_heading: "Boxes pré-compilées et stockage",
+    boxes_desc: "Empaquetez ou réutilisez des images .box sur disques locaux ou externes sans relancer Ansible.",
+    box_dir_label: "Dossier des fichiers .box :",
+    box_package_btn: "Empaqueter box",
+    box_install_btn: "Installer .box",
+    box_rebuild_btn: "Reconstruire box",
+    boxes_installed_card: "Boxes enregistrées dans Vagrant",
+    boxes_none: "Aucune box détectée ou Vagrant n'est pas disponible.",
+    storage_card: "Espace disponible sur les disques montés",
+    free_of: "libres sur",
+
+    settings_heading: "Paramètres par défaut et diagnostic",
+    defaults_card: "Préférences par défaut (~/.dev-forge/config.toml)",
+    lang_label: "Langue de l'interface :",
+    lang_auto: "Automatique (selon le système d'exploitation)",
+    staging_dir_label: "Dossier temporaire de staging (compactage) :",
+    save_defaults_btn: "Enregistrer par défaut",
+    reset_defaults_btn: "Réinitialiser",
+    tune_host_btn: "Dimensionner l'hôte (tune)",
+    diag_card: "Diagnostic et débogage",
+    diag_desc: "Outils de vérification préalable de l'hyperviseur, des ports réseau, de KVM et du cache.",
+    run_doctor_btn: "Lancer le diagnostic (doctor)",
+    clean_compiler_cache_btn: "Vider le cache de compilation",
+
+    status_ready: "Prêt",
+    status_running: "Tâche en cours d'exécution…",
+    status_ok: "Opération terminée avec succès",
+    status_failed: "L'opération s'est terminée avec des erreurs",
+    toggle_logs_btn: "Console",
+    clear_logs_btn: "Effacer",
+    build_now_btn: "▶ Compiler maintenant",
+    cancel_btn: "✖ Annuler",
+
+    picker_title: "Sélectionner un dossier",
+    picker_current: "Dossier actuel :",
+    picker_up: "⬆ Dossier parent",
+    picker_select: "Choisir ce dossier",
+    picker_close: "Annuler",
+
+    help_modal_title: "Aide contextuelle de dev-forge",
+    help_shortcuts_title: "Raccourcis clavier",
+    help_shortcuts_body: "• F5 : Lancer immédiatement la compilation.\n• F11 : Basculer en mode canevas épuré.\n• F1 : Ouvrir l'aide contextuelle de la vue active.\n• Esc : Fermer les fenêtres modales.",
+    help_build_title: "Vue : Compiler le projet",
+    help_build_body: "1. Sélectionnez un projet récent ou cliquez sur « Parcourir… ».\n2. Réglez la cible, le composant (CLI / GUI) et le format dans la barre contextuelle.\n3. Cliquez sur « Compiler maintenant » (F5). Les binaires générés apparaissent dans dist/.",
+    help_vms_title: "Vue : Machines virtuelles (VMs)",
+    help_vms_body: "• forge-linux : Nœud Debian 12 headless pour Linux.\n• forge-windows : Nœud Windows Server Core pour MSVC, WiX et Tauri.\n• forge-runner : Nœud isolé CI/CD.\nUtilisez « Compacter VDI » pour libérer de l'espace disque.",
+    help_boxes_title: "Vue : Boxes et stockage",
+    help_boxes_body: "Enregistrez ou installez des archives .box pré-compilées sur un disque externe afin de déployer vos VMs en quelques secondes sans réexécuter Ansible.",
+    help_settings_title: "Vue : Paramètres et diagnostic",
+    help_settings_body: "Enregistrez vos préférences dans ~/.dev-forge/config.toml et exécutez dev-forge doctor depuis la carte « Diagnostic et débogage ».",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_locale_parsing() {
+        assert_eq!(Language::from_code("es_ES.UTF-8"), Some(Language::Es));
+        assert_eq!(Language::from_code("en_US.UTF-8"), Some(Language::En));
+        assert_eq!(Language::from_code("zh_CN.UTF-8"), Some(Language::Zh));
+        assert_eq!(Language::from_code("de-DE"), Some(Language::De));
+        assert_eq!(Language::from_code("fr_FR@euro"), Some(Language::Fr));
+        assert_eq!(Language::from_code("C.UTF-8"), None);
+    }
+
+    #[test]
+    fn test_utf8_mojibake_hygiene() {
+        for lang in Language::ALL {
+            let t = lang.tr();
+            for sample in [
+                t.app_subtitle,
+                t.nav_build,
+                t.nav_vms,
+                t.nav_boxes,
+                t.nav_settings,
+                t.help_build_body,
+                t.help_vms_body,
+                t.help_boxes_body,
+                t.help_settings_body,
+            ] {
+                assert!(
+                    !sample.contains("Ã") && !sample.contains("Â") && !sample.contains('\u{FFFD}'),
+                    "Mojibake detected in {:?}: {}",
+                    lang,
+                    sample
+                );
+            }
+        }
+    }
+}

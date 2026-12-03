@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[command(
     name = "dev-forge-cli",
     author = "dev-forge team",
-    version = "2.0.1",
+    version = "1.0.0",
     about = "Universal multi-language headless build forge orchestrator",
     long_about = "A high-performance, 100% offline multi-toolchain compilation and virtualization orchestrator."
 )]

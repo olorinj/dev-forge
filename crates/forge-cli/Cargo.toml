@@ -1,6 +1,6 @@
 [package]
 name = "dev-forge-cli"
-version = "2.0.1"
+version = "1.0.0"
 edition = "2021"
 description = "Universal multi-language headless build forge orchestrator - Core CLI"
 authors = ["dev-forge team"]
@@ -24,3 +24,6 @@ tempfile = "3.17"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_System_Console"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"

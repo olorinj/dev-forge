@@ -4,22 +4,6 @@ use std::process::Command;
 pub fn detect_host_keyboard() -> String {
     #[cfg(target_os = "linux")]
     {
-        if let Ok(output) = Command::new("localectl").arg("status").output() {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                for line in stdout.lines() {
-                    if line.contains("X11 Layout:") {
-                        if let Some(val) = line.split(':').nth(1) {
-                            let layout = val.trim().split(',').next().unwrap_or("").trim();
-                            if !layout.is_empty() {
-                                return layout.to_string();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         if let Ok(content) = std::fs::read_to_string("/etc/default/keyboard") {
             for line in content.lines() {
                 if line.starts_with("XKBLAYOUT=") {
@@ -30,6 +14,25 @@ pub fn detect_host_keyboard() -> String {
                     let layout = val.split(',').next().unwrap_or("").trim();
                     if !layout.is_empty() {
                         return layout.to_string();
+                    }
+                }
+            }
+        }
+
+        if let Ok(output) = Command::new("timeout")
+            .args(["2", "localectl", "status"])
+            .output()
+        {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                for line in stdout.lines() {
+                    if line.contains("X11 Layout:") {
+                        if let Some(val) = line.split(':').nth(1) {
+                            let layout = val.trim().split(',').next().unwrap_or("").trim();
+                            if !layout.is_empty() {
+                                return layout.to_string();
+                            }
+                        }
                     }
                 }
             }

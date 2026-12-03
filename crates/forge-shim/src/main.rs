@@ -65,12 +65,36 @@ pub fn decide_launch(user_args: &[String], has_display: bool, is_terminal: bool)
     LaunchDecision::Cli(user_args.to_vec())
 }
 
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
 fn find_binary(name: &str) -> Option<PathBuf> {
+    let self_exe = env::current_exe().ok();
+
+    let is_valid_candidate = |candidate: &Path| -> bool {
+        if !candidate.is_file() {
+            return false;
+        }
+        if let Some(ref me) = self_exe {
+            if is_same_file(me, candidate) {
+                return false;
+            }
+        }
+        true
+    };
+
     // 1. Mismo directorio que el ejecutable actual
-    if let Ok(current_exe) = env::current_exe() {
+    if let Some(ref current_exe) = self_exe {
         if let Some(parent) = current_exe.parent() {
             let candidate = parent.join(format!("{}{}", name, env::consts::EXE_SUFFIX));
-            if candidate.is_file() {
+            if is_valid_candidate(&candidate) {
                 return Some(candidate);
             }
         }
@@ -84,7 +108,7 @@ fn find_binary(name: &str) -> Option<PathBuf> {
                 name,
                 env::consts::EXE_SUFFIX
             ));
-            if candidate.is_file() {
+            if is_valid_candidate(&candidate) {
                 return Some(candidate);
             }
         }
@@ -94,7 +118,7 @@ fn find_binary(name: &str) -> Option<PathBuf> {
     if let Some(path_var) = env::var_os("PATH") {
         for dir in env::split_paths(&path_var) {
             let candidate = dir.join(format!("{}{}", name, env::consts::EXE_SUFFIX));
-            if candidate.is_file() {
+            if is_valid_candidate(&candidate) {
                 return Some(candidate);
             }
         }
@@ -120,6 +144,7 @@ fn has_graphical_display() -> bool {
 
 fn execute_target(bin_path: &Path, args: &[String]) -> ! {
     let mut cmd = Command::new(bin_path);
+    cmd.env("DEV_FORGE_SHIM_ACTIVE", "1");
     cmd.args(args);
 
     #[cfg(unix)]
@@ -189,6 +214,14 @@ fn launch_gui(args: &[String], fallback_on_missing: bool) -> ! {
 }
 
 fn main() {
+    if env::var("DEV_FORGE_SHIM_ACTIVE").as_deref() == Ok("1") {
+        eprintln!(
+            "\x1b[1;31m[dev-forge : ERROR]\x1b[0m Bucle recursivo detectado en el lanzador shim.\n\
+             Ejecuta './install.sh' para reinstalar limpiamente dev-forge y dev-forge-cli."
+        );
+        std::process::exit(1);
+    }
+
     let raw_args: Vec<String> = env::args().collect();
     let user_args = if raw_args.len() > 1 {
         &raw_args[1..]

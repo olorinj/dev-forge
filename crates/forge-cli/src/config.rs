@@ -348,18 +348,60 @@ pub fn install_local_bin() -> Result<PathBuf> {
         };
         std::fs::create_dir_all(&local_bin)?;
 
-        let target_symlink = local_bin.join("dev-forge");
         let current_exe = std::env::current_exe()?;
         let canonical_exe = current_exe.canonicalize().unwrap_or(current_exe);
+        let exe_dir = canonical_exe
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
+
+        let target_shim = local_bin.join("dev-forge");
+        let target_cli = local_bin.join("dev-forge-cli");
+        let target_gui = local_bin.join("dev-forge-gui");
+
+        // Si ya estamos ejecutando desde local_bin (ej. durante install.sh), no sobrescribir ni crear bucles
+        let canonical_local_bin = local_bin
+            .canonicalize()
+            .unwrap_or_else(|_| local_bin.clone());
+        if exe_dir == canonical_local_bin || exe_dir == local_bin {
+            return Ok(target_shim);
+        }
 
         use std::os::unix::fs::symlink;
-        if target_symlink.is_file() || target_symlink.is_symlink() {
-            let _ = std::fs::remove_file(&target_symlink);
-        }
-        symlink(&canonical_exe, &target_symlink)
-            .with_context(|| format!("No se pudo crear symlink en {:?}", target_symlink))?;
 
-        Ok(target_symlink)
+        // 1. Enlazar dev-forge-cli
+        if canonical_exe != target_cli {
+            if target_cli.is_file() || target_cli.is_symlink() {
+                let _ = std::fs::remove_file(&target_cli);
+            }
+            symlink(&canonical_exe, &target_cli)
+                .with_context(|| format!("No se pudo crear symlink en {:?}", target_cli))?;
+        }
+
+        // 2. Enlazar dev-forge (shim) si existe junto a dev-forge-cli; si no, enlazar al propio CLI como respaldo
+        let sibling_shim = exe_dir.join("dev-forge");
+        let shim_source = if sibling_shim.is_file() {
+            sibling_shim
+        } else {
+            canonical_exe.clone()
+        };
+        if shim_source != target_shim {
+            if target_shim.is_file() || target_shim.is_symlink() {
+                let _ = std::fs::remove_file(&target_shim);
+            }
+            symlink(&shim_source, &target_shim)
+                .with_context(|| format!("No se pudo crear symlink en {:?}", target_shim))?;
+        }
+
+        // 3. Enlazar dev-forge-gui si está compilado junto al CLI
+        let sibling_gui = exe_dir.join("dev-forge-gui");
+        if sibling_gui.is_file() && sibling_gui != target_gui {
+            if target_gui.is_file() || target_gui.is_symlink() {
+                let _ = std::fs::remove_file(&target_gui);
+            }
+            let _ = symlink(&sibling_gui, &target_gui);
+        }
+
+        Ok(target_shim)
     }
 
     #[cfg(windows)]
@@ -377,12 +419,38 @@ pub fn install_local_bin() -> Result<PathBuf> {
         };
         std::fs::create_dir_all(&local_bin)?;
 
-        let target_exe = local_bin.join("dev-forge.exe");
         let current_exe = std::env::current_exe()?;
         let canonical_exe = current_exe.canonicalize().unwrap_or(current_exe);
+        let exe_dir = canonical_exe
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
 
-        std::fs::copy(&canonical_exe, &target_exe)
-            .with_context(|| format!("No se pudo copiar dev-forge.exe en {:?}", target_exe))?;
+        let target_shim = local_bin.join("dev-forge.exe");
+        let target_cli = local_bin.join("dev-forge-cli.exe");
+        let target_gui = local_bin.join("dev-forge-gui.exe");
+
+        let canonical_local_bin = local_bin
+            .canonicalize()
+            .unwrap_or_else(|_| local_bin.clone());
+        if exe_dir != canonical_local_bin && exe_dir != local_bin {
+            if canonical_exe != target_cli {
+                let _ = std::fs::copy(&canonical_exe, &target_cli);
+            }
+            let sibling_shim = exe_dir.join("dev-forge.exe");
+            if sibling_shim.is_file() && sibling_shim != target_shim {
+                std::fs::copy(&sibling_shim, &target_shim).with_context(|| {
+                    format!("No se pudo copiar dev-forge.exe en {:?}", target_shim)
+                })?;
+            } else if canonical_exe != target_shim {
+                std::fs::copy(&canonical_exe, &target_shim).with_context(|| {
+                    format!("No se pudo copiar dev-forge.exe en {:?}", target_shim)
+                })?;
+            }
+            let sibling_gui = exe_dir.join("dev-forge-gui.exe");
+            if sibling_gui.is_file() && sibling_gui != target_gui {
+                let _ = std::fs::copy(&sibling_gui, &target_gui);
+            }
+        }
 
         // Wrapper CMD para ejecucion directa en cualquier consola de Windows
         let cmd_path = local_bin.join("dev-forge.cmd");
@@ -391,7 +459,7 @@ pub fn install_local_bin() -> Result<PathBuf> {
 
         // Registro permanente en el PATH de usuario y alias en PROFILE
         let dir_str = local_bin.to_string_lossy().to_string();
-        let exe_str = target_exe.to_string_lossy().to_string();
+        let exe_str = target_shim.to_string_lossy().to_string();
         let ps_code = format!(
             "$dir='{}'; $p=[Environment]::GetEnvironmentVariable('Path', 'User'); if (-not ($p -split ';' -contains $dir)) {{ [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';' + $dir), 'User') }}; if ($PROFILE) {{ try {{ $pDir=Split-Path -Parent $PROFILE; if (-not (Test-Path $pDir)) {{ New-Item -ItemType Directory -Path $pDir -Force | Out-Null }}; $content = if (Test-Path $PROFILE) {{ Get-Content $PROFILE -Raw }} else {{ '' }}; if ($content -notmatch 'Set-Alias\\s+-Name\\s+dev-forge') {{ Add-Content -Path $PROFILE -Value \"`nSet-Alias -Name dev-forge -Value '{}' -Scope Global -ErrorAction SilentlyContinue\" -Encoding UTF8 }} }} catch {{}} }}",
             dir_str, exe_str
@@ -400,7 +468,7 @@ pub fn install_local_bin() -> Result<PathBuf> {
             .args(["-NoProfile", "-NonInteractive", "-Command", &ps_code])
             .output();
 
-        Ok(target_exe)
+        Ok(target_shim)
     }
 }
 

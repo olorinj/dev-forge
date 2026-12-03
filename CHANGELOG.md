@@ -5,9 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-03
+
+### Added
+- **Interfaz gráfica de escritorio nativa `dev-forge-gui` (`egui` / `eframe`)**:
+  - Implementación completa en Rust nativo sin dependencias de WebKit ni Node.js, siguiendo el contrato visual [`DESIGN.md`](DESIGN.md) y el estándar **Adaptive Context Toolbars** (barra universal Tier 1 + barra contextual dinámica Tier 2 + modo lienzo limpio con `F11`).
+  - **4 vistas operativas**: *Compilar* (detección automática de stack/versión y tabla interactiva de artefactos en `dist/`), *Máquinas (VMs)* (`forge-linux`, `forge-windows`, `forge-runner`), *Boxes y almacenamiento* (soporte de carpetas externas y barras de uso de disco) y *Ajustes y diagnóstico* (con superficie `doctor` aislada).
+  - **Dock inferior fijo y ejecución asíncrona**: estado en vivo con *spinner*, botón permanente de compilación (`F5`) y cancelación en caliente, y consola de salida con buffer circular FIFO acotado estrictamente a 500 líneas.
+  - **Soporte multiidioma (i18n) con detección del sistema operativo**: diccionarios UTF-8 integrados para los 5 idiomas principales en informática: español (`es`), inglés (`en`), chino simplificado (`zh`), alemán (`de`) y francés (`fr`), con carga automática de fuente CJK de respaldo y persistencia no destructiva bajo `[gui]` en `~/.dev-forge/config.toml` (incluyendo soporte `--reset-config`).
+  - **Identidad visual e iconos multiplataforma**: emblema minimalista de yunque con `</>` en RGBA transparente (`assets/icon.png` e `icon.ico` multi-resolución) integrado en la ventana, cabecera Tier 1, modal de ayuda contextual (`❔` / `F1`) y recursos `.exe` de Windows (`winres` en `forge-shim`, `forge-cli` y `forge-gui`).
 
 ### Fixed
+- **Eliminación definitiva del bloqueo en `dev-forge tune` e `install.sh`**:
+  - Corrección en `install_local_bin` (`crates/forge-cli/src/config.rs` y `dev_forge/config.py`) y limpieza previa de symlinks en `install.sh` (`rm -f`) para impedir que `cp -f` siguiera enlaces simbólicos hacia `target/release/` sobrescribiendo `dev-forge-cli` con el binario shim.
+  - Guarda anti-recursión en `crates/forge-shim/src/main.rs` (`DEV_FORGE_SHIM_ACTIVE` y validación de inodo/ruta canónica en `find_binary`).
+  - Sustitución de `System::new_all()` por refresco selectivo de CPU/RAM en `hardware.rs` y `doctor.rs`, lectura directa de `/etc/default/keyboard` antes de `localectl`, y `timeout` estricto en todas las invocaciones a `VBoxManage` y `vagrant`.
 - **Resolución de boxes pre-compiladas en `Vagrantfile`**:
   - Ampliación de `resolve_box` para detectar automáticamente boxes instaladas con cualquiera de los prefijos locales (`olorinj/dev-forge-*`, `dev-forge/dev-forge-*`, `dev-forge-*` y `olorinj/forge-*`), evitando el fallback involuntario a imágenes base upstream (`bento/debian-12` / `gusztavvargadr/windows-server-2022-standard-core`) y la re-ejecución innecesaria de Ansible.
 

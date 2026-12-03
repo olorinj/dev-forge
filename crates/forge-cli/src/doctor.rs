@@ -164,7 +164,7 @@ fn check_hardware_virtualization(report: &mut DoctorReport) {
 }
 
 fn check_host_memory(report: &mut DoctorReport) {
-    let mut sys = System::new_all();
+    let mut sys = System::new();
     sys.refresh_memory();
     let total_bytes = sys.total_memory();
     let total_gb = (total_bytes as f64) / (1024.0 * 1024.0 * 1024.0);
@@ -230,7 +230,13 @@ fn check_disk_space(report: &mut DoctorReport) {
 
 fn check_hypervisor_and_tools(report: &mut DoctorReport) {
     // 1. VirtualBox (VBoxManage)
-    let vbox_check = Command::new("VBoxManage").arg("--version").output();
+    let vbox_check = if cfg!(unix) {
+        Command::new("timeout")
+            .args(["3", "VBoxManage", "--version"])
+            .output()
+    } else {
+        Command::new("VBoxManage").arg("--version").output()
+    };
     match vbox_check {
         Ok(out) if out.status.success() => {
             let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -262,7 +268,13 @@ fn check_hypervisor_and_tools(report: &mut DoctorReport) {
     }
 
     // 2. Vagrant
-    let vagrant_check = Command::new("vagrant").arg("--version").output();
+    let vagrant_check = if cfg!(unix) {
+        Command::new("timeout")
+            .args(["3", "vagrant", "--version"])
+            .output()
+    } else {
+        Command::new("vagrant").arg("--version").output()
+    };
     match vagrant_check {
         Ok(out) if out.status.success() => {
             let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();

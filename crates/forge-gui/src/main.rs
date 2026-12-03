@@ -1,53 +1,55 @@
-//! dev-forge-gui - Desktop Graphical Interface
-//!
-//! Punto de entrada de la interfaz gráfica de usuario para dev-forge.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! `dev-forge-gui` — Native Desktop Graphical Orchestrator (`egui` / `eframe`).
 
-use colored::Colorize;
+mod app;
+mod i18n;
+mod state;
+mod theme;
+
+use app::{load_window_icon, ForgeGuiApp};
+use eframe::egui;
 
 fn main() {
-    println!(
-        "{}",
-        "================================================================".cyan()
-    );
-    println!(
-        "{}",
-        "   ____  _______     __     _____ ___  ____   ____ _____ ".cyan()
-    );
-    println!(
-        "{}",
-        "  |  _ \\| ____\\ \\   / /    |  ___/ _ \\|  _ \\ / ___| ____|".cyan()
-    );
-    println!(
-        "{}",
-        "  | | | |  _|  \\ \\ / /_____| |_ | | | | |_) | |  _|  _|  ".cyan()
-    );
-    println!(
-        "{}",
-        "  | |_| | |___  \\ V /|_____|  _|| |_| |  _ <| |_| | |___ ".cyan()
-    );
-    println!(
-        "{}",
-        "  |____/|_____|  \\_/       |_|   \\___/|_| \\_\\\\____|_____|".cyan()
-    );
-    println!(
-        "{}",
-        "================================================================".cyan()
-    );
-    println!("{}", "     Panel de Control de la Forja (GUI)".bold());
-    println!();
+    let args: Vec<String> = std::env::args().collect();
 
-    #[cfg(feature = "gui")]
-    {
-        println!("[dev-forge-gui] Inicializando interfaz nativa Webview/Tauri...");
-        // Inicialización de la ventana gráfica mediante Wry / Tauri cuando la feature 'gui' está habilitada
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        eprintln!("dev-forge-gui 1.0.0");
+        return;
     }
 
-    #[cfg(not(feature = "gui"))]
-    {
-        println!(
-            "{}",
-            "[dev-forge-gui] Modo GUI activo. Para habilitar aceleración Webview/Tauri compilar con --features gui.".yellow()
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        eprintln!(
+            "dev-forge-gui 1.0.0 — Universal offline multi-language build forge GUI\n\n\
+             Options:\n  \
+               --reset-config   Reset GUI preferences in ~/.dev-forge/config.toml\n  \
+               -V, --version    Show version\n  \
+               -h, --help       Show help"
         );
-        println!("Estado del entorno: Monitor de máquinas virtuales disponible.");
+        return;
+    }
+
+    let reset_cfg = args.iter().any(|a| a == "--reset-config");
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("dev-forge")
+        .with_inner_size([1060.0, 680.0])
+        .with_min_inner_size([840.0, 520.0]);
+
+    if let Some(icon) = load_window_icon() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
+
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+
+    if let Err(err) = eframe::run_native(
+        "dev-forge",
+        options,
+        Box::new(move |cc| Ok(Box::new(ForgeGuiApp::new(cc, reset_cfg)))),
+    ) {
+        eprintln!("[dev-forge-gui : ERROR] {err}");
+        std::process::exit(1);
     }
 }

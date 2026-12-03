@@ -72,6 +72,8 @@ if [ -n "$SCRIPT_DIR" ] && [ -f "${SCRIPT_DIR}/Cargo.toml" ] && [ -d "${SCRIPT_D
     log_info "Detectado repositorio local en '${SCRIPT_DIR}'. Instalando arquitectura multibinario desde fuentes..."
     if command -v cargo >/dev/null 2>&1; then
         (cd "$SCRIPT_DIR" && cargo build --release --workspace)
+        # Eliminar enlaces simbólicos previos antes de copiar para no sobrescribir target/release/
+        rm -f "$TARGET_SHIM" "$TARGET_CLI" "$TARGET_GUI"
         cp -f "${SCRIPT_DIR}/target/release/dev-forge" "$TARGET_SHIM"
         cp -f "${SCRIPT_DIR}/target/release/dev-forge-cli" "$TARGET_CLI"
         if [ -f "${SCRIPT_DIR}/target/release/dev-forge-gui" ]; then

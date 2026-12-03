@@ -222,21 +222,25 @@ def install_local_bin() -> Path:
     else:
         local_bin = Path.home() / ".local" / "bin"
         local_bin.mkdir(parents=True, exist_ok=True)
-        target_symlink = local_bin / "dev-forge"
+        target_shim = local_bin / "dev-forge"
+        target_cli = local_bin / "dev-forge-cli"
+        target_gui = local_bin / "dev-forge-gui"
 
-        # Locate source binary or python entrypoint
         forge_root = Path(__file__).resolve().parent.parent
-        rust_release = forge_root / "target" / "release" / "dev-forge"
-        rust_debug = forge_root / "target" / "debug" / "dev-forge"
+        rel_dir = forge_root / "target" / "release"
+        dbg_dir = forge_root / "target" / "debug"
 
-        if rust_release.is_file():
-            source_bin = rust_release
-        elif rust_debug.is_file():
-            source_bin = rust_debug
-        else:
-            source_bin = forge_root / "dev-forge"
+        for name, dst in [
+            ("dev-forge", target_shim),
+            ("dev-forge-cli", target_cli),
+            ("dev-forge-gui", target_gui),
+        ]:
+            src = rel_dir / name if (rel_dir / name).is_file() else (dbg_dir / name if (dbg_dir / name).is_file() else None)
+            if src is None and name == "dev-forge":
+                src = forge_root / "bin" / "dev-forge"
+            if src is not None and src.exists() and src.resolve() != dst:
+                if dst.is_symlink() or dst.is_file():
+                    dst.unlink(missing_ok=True)
+                dst.symlink_to(src.resolve())
 
-        if target_symlink.is_symlink() or target_symlink.is_file():
-            target_symlink.unlink(missing_ok=True)
-        target_symlink.symlink_to(source_bin.resolve())
-        return target_symlink
+        return target_shim
