@@ -20,7 +20,7 @@ Write-Host @"
                                      |___/      
 "@ -ForegroundColor Cyan
 
-Write-Host "Forja Universal de Compilación Multiplataforma (Windows MSVC / Linux / macOS)"
+Write-Host "Forja universal de compilación multiplataforma (Windows MSVC / Linux / macOS)"
 Write-Host "=========================================================================`n"
 
 # 1. Comprobación de arquitectura (solo x64 soportado en Windows host para virtualización completa)

@@ -25,7 +25,7 @@ cat << 'EOF'
                                      |___/      
 EOF
 echo -e "${COLOR_RESET}"
-echo -e "Forja Universal de Compilación Multiplataforma (Linux / macOS / Windows)"
+echo -e "Forja universal de compilación multiplataforma (Linux / macOS / Windows)"
 echo -e "=========================================================================\n"
 
 # 1. Detección de Sistema Operativo y Arquitectura
