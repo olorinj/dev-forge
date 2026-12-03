@@ -637,7 +637,10 @@ def build_on_linux(
                 else ""
             )
             bundle_step = (
-                f"find /tmp/cargo-target/release/bundle/ src-tauri/target/release/bundle/ target/release/bundle/ -type f \\( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \\) -exec cp {{}} /workspace/dist/ \\; 2>/dev/null || true"
+                f"for bf in $(find /tmp/cargo-target/release/bundle/ src-tauri/target/release/bundle/ target/release/bundle/ -type f \\( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \\) 2>/dev/null); do "
+                f"ext=\"${{bf##*.}}\"; "
+                f"cp \"$bf\" \"/workspace/dist/{app_name}-{raw_ver}-linux-amd64.$ext\" 2>/dev/null || true; "
+                f"done"
                 if build_gui and copy_bundles
                 else ""
             )
@@ -952,7 +955,7 @@ def build_on_windows(
             is_single = package == "single"
             tauri_no_bundle_opt = " --no-bundle" if package in ("single", "bin") else ""
             copy_bundles_ps = (
-                "@('src-tauri\\target\\release\\bundle', 'target\\release\\bundle', 'C:\\target\\release\\bundle') | ForEach-Object { if (Test-Path $_) { Copy-Item -Recurse \"$_\\*\" C:\\workspace\\dist\\ -Force -ErrorAction SilentlyContinue } }; "
+                f"@('src-tauri\\target\\release\\bundle', 'target\\release\\bundle', 'C:\\target\\release\\bundle') | ForEach-Object {{ if (Test-Path $_) {{ Get-ChildItem -Path $_ -Recurse -File | ForEach-Object {{ if ($_.Extension -eq '.msi') {{ Copy-Item $_.FullName 'C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.msi' -Force }} elseif ($_.Name -like '*-setup.exe') {{ Copy-Item $_.FullName 'C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64-setup.exe' -Force }} }} }} }}; "
                 if package in ("all", "bundle")
                 else ""
             )

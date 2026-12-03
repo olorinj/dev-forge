@@ -1,16 +1,17 @@
 //! Main `egui` application implementing Adaptive Context Toolbars, Persistent Bottom Dock,
-//! Contextual Help with Anvil illustration, and 4 operational views.
+//! WCAG 2.1 AA/AAA dual-theme typography, external `.box` archive management, and custom storage meters.
 
 use crate::i18n::Language;
 use crate::state::{
     is_safe_path_arg, load_preferences, load_recent_projects, open_in_file_manager,
     probe_environment_snapshot, reset_preferences, resolve_active_language, save_preferences,
-    save_recent_project, BoundedLog, DetectedProject, EnvironmentSnapshot, GuiPreferences,
-    RunningTask, TaskEvent, VmState, MAX_LOG_LINES,
+    save_recent_project, scan_box_archives, BoundedLog, DetectedProject, EnvironmentSnapshot,
+    GuiPreferences, LocalBoxArchive, RunningTask, TaskEvent, VmState, MAX_LOG_LINES,
 };
 use crate::theme::{apply_theme, configure_fonts, ThemeTokens};
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Key, Layout, Margin, RichText, Stroke, TextureHandle,
+    self, Align, Color32, CornerRadius, Key, Layout, Margin, Rect, RichText, Sense, Stroke,
+    StrokeKind, TextureHandle, Vec2,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
@@ -77,6 +78,14 @@ enum LastOutcome {
     Failed,
 }
 
+/// Optional automated visual self-inspection state (`--dump-screenshots <dir>`).
+struct ScreenshotHarness {
+    out_dir: PathBuf,
+    step: usize,
+    frames_in_step: u32,
+    waiting_capture: bool,
+}
+
 pub struct ForgeGuiApp {
     prefs: GuiPreferences,
     active_lang: Language,
@@ -85,7 +94,7 @@ pub struct ForgeGuiApp {
     help_open: bool,
     clamped_window_once: bool,
 
-    // Build controls (initialized from prefs)
+    // Build controls
     recent_projects: Vec<PathBuf>,
     project: DetectedProject,
     target: String,
@@ -95,9 +104,10 @@ pub struct ForgeGuiApp {
     keep_vm: bool,
     clean_before_build: bool,
 
-    // VMs & Boxes context selection
+    // VMs & Boxes context
     selected_vm: String,
     env_snapshot: EnvironmentSnapshot,
+    box_archives: Vec<LocalBoxArchive>,
     snapshot_rx: Option<Receiver<EnvironmentSnapshot>>,
 
     // Async execution & bounded 500-line FIFO log
@@ -108,10 +118,15 @@ pub struct ForgeGuiApp {
     // Assets & modals
     anvil_texture: Option<TextureHandle>,
     folder_picker: Option<FolderPickerState>,
+    screenshot_harness: Option<ScreenshotHarness>,
 }
 
 impl ForgeGuiApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, reset_cfg: bool) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        reset_cfg: bool,
+        screenshot_dir: Option<PathBuf>,
+    ) -> Self {
         configure_fonts(&cc.egui_ctx);
 
         let prefs = if reset_cfg {
@@ -128,8 +143,18 @@ impl ForgeGuiApp {
             .cloned()
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         let project = DetectedProject::inspect(&initial_path);
-
+        let box_archives = scan_box_archives(Path::new(&prefs.box_out_dir));
         let anvil_texture = load_anvil_texture(&cc.egui_ctx);
+
+        let screenshot_harness = screenshot_dir.map(|out_dir| {
+            let _ = std::fs::create_dir_all(&out_dir);
+            ScreenshotHarness {
+                out_dir,
+                step: 0,
+                frames_in_step: 0,
+                waiting_capture: false,
+            }
+        });
 
         let mut app = Self {
             target: prefs.default_target.clone(),
@@ -148,12 +173,14 @@ impl ForgeGuiApp {
             project,
             selected_vm: "forge-linux".to_string(),
             env_snapshot: EnvironmentSnapshot::default(),
+            box_archives,
             snapshot_rx: None,
             running_task: None,
             last_outcome: LastOutcome::Idle,
             logs: BoundedLog::new(),
             anvil_texture,
             folder_picker: None,
+            screenshot_harness,
         };
 
         app.logs.push(format!(
@@ -164,7 +191,12 @@ impl ForgeGuiApp {
         app
     }
 
+    fn refresh_box_archives(&mut self) {
+        self.box_archives = scan_box_archives(Path::new(&self.prefs.box_out_dir));
+    }
+
     fn trigger_env_refresh(&mut self, ctx: egui::Context) {
+        self.refresh_box_archives();
         if self.snapshot_rx.is_some() {
             return;
         }
@@ -234,6 +266,13 @@ impl ForgeGuiApp {
     fn poll_background_channels(&mut self, ctx: &egui::Context) {
         if let Some(ref rx) = self.snapshot_rx {
             if let Ok(snap) = rx.try_recv() {
+                // If current box_out_dir has no .box files, switch automatically to first discovered dir with boxes
+                if self.box_archives.is_empty() {
+                    if let Some(best) = snap.detected_box_dirs.first() {
+                        self.prefs.box_out_dir = best.to_string_lossy().to_string();
+                        self.refresh_box_archives();
+                    }
+                }
                 self.env_snapshot = snap;
                 self.snapshot_rx = None;
             }
@@ -277,19 +316,86 @@ impl ForgeGuiApp {
         }
     }
 
+    fn drive_screenshot_harness(&mut self, ctx: &egui::Context) {
+        let Some(ref mut h) = self.screenshot_harness else {
+            return;
+        };
+
+        // Wait until initial environment snapshot finishes so disks & boxes are populated
+        if self.snapshot_rx.is_some() && h.step == 0 && h.frames_in_step < 30 {
+            h.frames_in_step += 1;
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            return;
+        }
+
+        // Check if screenshot arrived in events
+        let mut captured_img: Option<std::sync::Arc<egui::ColorImage>> = None;
+        ctx.input(|i| {
+            for ev in &i.events {
+                if let egui::Event::Screenshot { image, .. } = ev {
+                    captured_img = Some(std::sync::Arc::clone(image));
+                }
+            }
+        });
+
+        if let Some(img) = captured_img {
+            let filename = match h.step {
+                0 => "01_build_dark.png",
+                1 => "02_build_light.png",
+                2 => "03_boxes_dark.png",
+                _ => "04_boxes_light.png",
+            };
+            let path = h.out_dir.join(filename);
+            save_color_image_png(&img, &path);
+            h.step += 1;
+            h.frames_in_step = 0;
+            h.waiting_capture = false;
+            if h.step >= 4 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
+        }
+
+        // Configure state for current step
+        match h.step {
+            0 => {
+                self.active_tab = ActiveTab::Build;
+                self.prefs.dark_mode = true;
+            }
+            1 => {
+                self.active_tab = ActiveTab::Build;
+                self.prefs.dark_mode = false;
+            }
+            2 => {
+                self.active_tab = ActiveTab::Boxes;
+                self.prefs.dark_mode = true;
+            }
+            _ => {
+                self.active_tab = ActiveTab::Boxes;
+                self.prefs.dark_mode = false;
+            }
+        }
+
+        h.frames_in_step += 1;
+        if h.frames_in_step >= 4 && !h.waiting_capture {
+            h.waiting_capture = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(40));
+    }
+
     fn render_tier1_toolbar(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
         let tr = self.active_lang.tr();
         egui::TopBottomPanel::top("tier1_universal_toolbar")
-            .exact_height(42.0)
+            .exact_height(44.0)
             .frame(
                 egui::Frame::NONE
                     .fill(tokens.bg_surface)
-                    .inner_margin(Margin::symmetric(12, 6))
+                    .inner_margin(Margin::symmetric(14, 6))
                     .stroke(Stroke::new(1.0_f32, tokens.border_subtle)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    // Left: Anvil emblem + Brand + Project selector + Quick Build
                     if let Some(ref tex) = self.anvil_texture {
                         ui.add(
                             egui::Image::new(tex)
@@ -297,20 +403,30 @@ impl ForgeGuiApp {
                                 .corner_radius(CornerRadius::same(5)),
                         );
                     }
-                    ui.label(RichText::new("dev-forge").strong().size(15.5));
+                    ui.label(
+                        RichText::new("dev-forge")
+                            .strong()
+                            .size(15.5)
+                            .color(tokens.text_strong),
+                    );
                     ui.label(
                         RichText::new("v1.0.0")
-                            .size(11.0)
-                            .color(tokens.accent)
-                            .monospace(),
+                            .size(11.5)
+                            .color(tokens.accent_fg)
+                            .monospace()
+                            .strong(),
                     );
                     ui.separator();
 
-                    ui.label(RichText::new(tr.project_label).color(tokens.text_muted));
+                    ui.label(RichText::new(tr.project_label).color(tokens.text_secondary));
                     let mut chosen_proj: Option<PathBuf> = None;
                     egui::ComboBox::from_id_salt("tier1_project_combo")
                         .width(210.0)
-                        .selected_text(RichText::new(&self.project.name).strong())
+                        .selected_text(
+                            RichText::new(&self.project.name)
+                                .color(tokens.text_strong)
+                                .strong(),
+                        )
                         .show_ui(ui, |ui| {
                             for p in &self.recent_projects {
                                 let label = p.display().to_string();
@@ -339,10 +455,10 @@ impl ForgeGuiApp {
                             can_build,
                             egui::Button::new(
                                 RichText::new(tr.build_shortcut_btn)
-                                    .color(tokens.accent_text)
+                                    .color(tokens.cta_text)
                                     .strong(),
                             )
-                            .fill(tokens.accent),
+                            .fill(tokens.cta_fill),
                         )
                         .clicked()
                     {
@@ -351,16 +467,14 @@ impl ForgeGuiApp {
 
                     // Right-aligned controls: [❔ Help] at far-right, preceded by Theme, Clean Canvas, Language
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        // Far-right invariant: single persistent contextual Help button (`❔`)
                         if ui
-                            .button(RichText::new("❔").strong())
+                            .button(RichText::new("❔").strong().color(tokens.text_strong))
                             .on_hover_text(tr.help_tip)
                             .clicked()
                         {
                             self.help_open = !self.help_open;
                         }
 
-                        // Theme toggle immediately preceding Help
                         let theme_icon = if self.prefs.dark_mode { "☀" } else { "🌙" };
                         let theme_tip = if self.prefs.dark_mode {
                             tr.theme_light_tip
@@ -372,16 +486,17 @@ impl ForgeGuiApp {
                             let _ = save_preferences(&self.prefs);
                         }
 
-                        // Clean Canvas toggle (F11)
                         if ui.button("⛶").on_hover_text(tr.clean_canvas_tip).clicked() {
                             self.clean_canvas = true;
                         }
 
-                        // Quick Language selector
                         let mut new_lang: Option<Language> = None;
                         egui::ComboBox::from_id_salt("tier1_lang_combo")
-                            .width(64.0)
-                            .selected_text(format!("🌐 {}", self.active_lang.short_badge()))
+                            .width(68.0)
+                            .selected_text(
+                                RichText::new(format!("🌐 {}", self.active_lang.short_badge()))
+                                    .color(tokens.text_primary),
+                            )
                             .show_ui(ui, |ui| {
                                 for lang in Language::ALL {
                                     if ui
@@ -414,7 +529,7 @@ impl ForgeGuiApp {
             .frame(
                 egui::Frame::NONE
                     .fill(tokens.bg_elevated)
-                    .inner_margin(Margin::symmetric(12, 4))
+                    .inner_margin(Margin::symmetric(14, 4))
                     .stroke(Stroke::new(1.0_f32, tokens.border_subtle)),
             )
             .show(ctx, |ui| {
@@ -422,8 +537,9 @@ impl ForgeGuiApp {
                     ActiveTab::Build => {
                         ui.label(
                             RichText::new(tr.ctx_target)
-                                .size(12.0)
-                                .color(tokens.text_muted),
+                                .size(12.5)
+                                .color(tokens.text_secondary)
+                                .strong(),
                         );
                         for (val, lbl) in [
                             ("all", tr.opt_all),
@@ -439,8 +555,9 @@ impl ForgeGuiApp {
 
                         ui.label(
                             RichText::new(tr.ctx_component)
-                                .size(12.0)
-                                .color(tokens.text_muted),
+                                .size(12.5)
+                                .color(tokens.text_secondary)
+                                .strong(),
                         );
                         for (val, lbl) in [
                             ("all", tr.opt_all),
@@ -456,8 +573,9 @@ impl ForgeGuiApp {
 
                         ui.label(
                             RichText::new(tr.ctx_package)
-                                .size(12.0)
-                                .color(tokens.text_muted),
+                                .size(12.5)
+                                .color(tokens.text_secondary)
+                                .strong(),
                         );
                         for (val, lbl) in [
                             ("all", tr.opt_all),
@@ -473,8 +591,9 @@ impl ForgeGuiApp {
 
                         ui.label(
                             RichText::new(tr.ctx_profile)
-                                .size(12.0)
-                                .color(tokens.text_muted),
+                                .size(12.5)
+                                .color(tokens.text_secondary)
+                                .strong(),
                         );
                         for (val, lbl) in [("release", "Release"), ("debug", "Debug")] {
                             if ui.selectable_label(self.profile == val, lbl).clicked() {
@@ -549,11 +668,17 @@ impl ForgeGuiApp {
                             .add_enabled(!busy, egui::Button::new(tr.box_install_btn))
                             .clicked()
                         {
-                            let candidate =
-                                Path::new(&out_dir).join(format!("dev-forge-{vm}-v1.0.0.box"));
+                            let matched = self
+                                .box_archives
+                                .iter()
+                                .find(|b| b.inferred_machine.as_deref() == Some(vm.as_str()))
+                                .map(|b| b.full_path.clone())
+                                .unwrap_or_else(|| {
+                                    Path::new(&out_dir).join(format!("dev-forge-{vm}-v1.0.0.box"))
+                                });
                             let mut args = vec!["box".into(), "install".into(), vm.clone()];
-                            let cand_str = candidate.to_string_lossy().to_string();
-                            if candidate.is_file() && is_safe_path_arg(&cand_str) {
+                            let cand_str = matched.to_string_lossy().to_string();
+                            if matched.is_file() && is_safe_path_arg(&cand_str) {
                                 args.push("-b".into());
                                 args.push(cand_str);
                             }
@@ -599,6 +724,7 @@ impl ForgeGuiApp {
                             self.profile = self.prefs.default_profile.clone();
                             self.keep_vm = self.prefs.keep_vm;
                             self.clean_before_build = self.prefs.clean_before_build;
+                            self.refresh_box_archives();
                         }
                     }
                 });
@@ -607,34 +733,33 @@ impl ForgeGuiApp {
 
     fn render_persistent_bottom_dock(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
         let tr = self.active_lang.tr();
-        let log_height = if self.prefs.dock_log_open { 145.0 } else { 0.0 };
+        let log_height = if self.prefs.dock_log_open { 140.0 } else { 0.0 };
 
         egui::TopBottomPanel::bottom("persistent_bottom_dock")
-            .exact_height(42.0 + log_height)
+            .exact_height(44.0 + log_height)
             .frame(
                 egui::Frame::NONE
                     .fill(tokens.bg_surface)
-                    .inner_margin(Margin::symmetric(12, 6))
+                    .inner_margin(Margin::symmetric(14, 6))
                     .stroke(Stroke::new(1.0_f32, tokens.border_subtle)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    // Status indicator + spinner
                     if let Some(ref task) = self.running_task {
                         ui.spinner();
                         ui.label(
                             RichText::new(format!("{} ({})", tr.status_running, task.label))
-                                .color(tokens.warning)
+                                .color(tokens.warning_fg)
                                 .strong(),
                         );
                     } else {
                         let (dot_color, text) = match self.last_outcome {
-                            LastOutcome::Idle => (tokens.accent, tr.status_ready),
-                            LastOutcome::Success => (tokens.success, tr.status_ok),
-                            LastOutcome::Failed => (tokens.error, tr.status_failed),
+                            LastOutcome::Idle => (tokens.success_fg, tr.status_ready),
+                            LastOutcome::Success => (tokens.success_fg, tr.status_ok),
+                            LastOutcome::Failed => (tokens.error_fg, tr.status_failed),
                         };
                         ui.label(RichText::new("●").color(dot_color).size(14.0));
-                        ui.label(RichText::new(text).strong());
+                        ui.label(RichText::new(text).color(tokens.text_strong).strong());
                     }
 
                     ui.separator();
@@ -660,7 +785,6 @@ impl ForgeGuiApp {
                         self.clean_canvas = false;
                     }
 
-                    // Right-anchored Primary Action CTA (Always visible!)
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if self.running_task.is_some() {
                             if ui
@@ -668,7 +792,7 @@ impl ForgeGuiApp {
                                     egui::Button::new(
                                         RichText::new(tr.cancel_btn).color(Color32::WHITE).strong(),
                                     )
-                                    .fill(tokens.error),
+                                    .fill(tokens.danger_fill),
                                 )
                                 .clicked()
                             {
@@ -680,10 +804,10 @@ impl ForgeGuiApp {
                             .add(
                                 egui::Button::new(
                                     RichText::new(tr.build_now_btn)
-                                        .color(tokens.accent_text)
+                                        .color(tokens.cta_text)
                                         .strong(),
                                 )
-                                .fill(tokens.accent),
+                                .fill(tokens.cta_fill),
                             )
                             .clicked()
                         {
@@ -695,27 +819,27 @@ impl ForgeGuiApp {
                 if self.prefs.dock_log_open {
                     ui.add_space(4.0);
                     egui::Frame::NONE
-                        .fill(tokens.bg_canvas)
+                        .fill(tokens.bg_subtle)
                         .corner_radius(CornerRadius::same(6))
-                        .inner_margin(Margin::symmetric(8, 6))
+                        .inner_margin(Margin::symmetric(10, 6))
                         .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             egui::ScrollArea::vertical()
-                                .max_height(118.0)
+                                .max_height(114.0)
                                 .stick_to_bottom(true)
                                 .show(ui, |ui| {
                                     ui.set_min_width(ui.available_width());
                                     for line in self.logs.iter() {
                                         let col = if line.contains("ERROR") || line.contains("FAIL")
                                         {
-                                            tokens.error
+                                            tokens.error_fg
                                         } else if line.contains("OK") || line.contains("PASS") {
-                                            tokens.success
+                                            tokens.success_fg
                                         } else if line.starts_with('$') {
-                                            tokens.accent
+                                            tokens.accent_fg
                                         } else {
-                                            tokens.text_muted
+                                            tokens.text_secondary
                                         };
                                         ui.label(
                                             RichText::new(line).monospace().size(12.0).color(col),
@@ -730,12 +854,12 @@ impl ForgeGuiApp {
     fn render_side_nav(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
         let tr = self.active_lang.tr();
         egui::SidePanel::left("left_navigation_rail")
-            .exact_width(168.0)
+            .exact_width(176.0)
             .resizable(false)
             .frame(
                 egui::Frame::NONE
                     .fill(tokens.bg_surface)
-                    .inner_margin(Margin::symmetric(10, 12))
+                    .inner_margin(Margin::symmetric(10, 14))
                     .stroke(Stroke::new(1.0_f32, tokens.border_subtle)),
             )
             .show(ctx, |ui| {
@@ -751,8 +875,11 @@ impl ForgeGuiApp {
                         let text = if active { text.strong() } else { text };
                         if ui.selectable_label(active, text).clicked() {
                             self.active_tab = tab;
+                            if tab == ActiveTab::Boxes {
+                                self.refresh_box_archives();
+                            }
                         }
-                        ui.add_space(2.0);
+                        ui.add_space(4.0);
                     }
                 });
             });
@@ -760,59 +887,96 @@ impl ForgeGuiApp {
 
     fn render_build_view(&mut self, ui: &mut egui::Ui, tokens: ThemeTokens) {
         let tr = self.active_lang.tr();
-        ui.heading(RichText::new(tr.build_heading).size(19.0).strong());
-        ui.label(RichText::new(tr.app_subtitle).color(tokens.text_muted));
-        ui.add_space(8.0);
+        ui.label(
+            RichText::new(tr.build_heading)
+                .size(20.0)
+                .strong()
+                .color(tokens.text_strong),
+        );
+        ui.label(
+            RichText::new(tr.app_subtitle)
+                .size(13.5)
+                .color(tokens.text_secondary),
+        );
+        ui.add_space(10.0);
 
         // Card 1: Detected Project Summary
         card_frame(tokens).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tr.detected_project_card).strong().size(15.0));
+                ui.label(
+                    RichText::new(tr.detected_project_card)
+                        .strong()
+                        .size(15.0)
+                        .color(tokens.text_strong),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button(tr.refresh_btn).clicked() {
+                    if ui.button(tr.refresh_btn).clicked() {
                         self.project = DetectedProject::inspect(&self.project.path);
                     }
                 });
             });
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             egui::Grid::new("project_summary_grid")
                 .num_columns(2)
-                .spacing([14.0, 6.0])
+                .spacing([16.0, 8.0])
                 .show(ui, |ui| {
-                    ui.label(RichText::new(tr.field_path).color(tokens.text_muted));
+                    ui.label(
+                        RichText::new(tr.field_path)
+                            .color(tokens.text_secondary)
+                            .strong(),
+                    );
                     ui.label(
                         RichText::new(self.project.path.display().to_string())
                             .monospace()
-                            .size(12.5),
+                            .size(13.0)
+                            .color(tokens.text_primary),
                     );
                     ui.end_row();
 
-                    ui.label(RichText::new(tr.field_stack).color(tokens.text_muted));
+                    ui.label(
+                        RichText::new(tr.field_stack)
+                            .color(tokens.text_secondary)
+                            .strong(),
+                    );
                     ui.label(
                         RichText::new(&self.project.stack)
-                            .color(tokens.accent)
+                            .color(tokens.accent_fg)
                             .strong(),
                     );
                     ui.end_row();
 
-                    ui.label(RichText::new(tr.field_version).color(tokens.text_muted));
-                    ui.label(RichText::new(&self.project.version).monospace().strong());
+                    ui.label(
+                        RichText::new(tr.field_version)
+                            .color(tokens.text_secondary)
+                            .strong(),
+                    );
+                    ui.label(
+                        RichText::new(&self.project.version)
+                            .monospace()
+                            .color(tokens.text_strong)
+                            .strong(),
+                    );
                     ui.end_row();
                 });
 
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             ui.checkbox(&mut self.keep_vm, tr.opt_keep_vm);
             ui.checkbox(&mut self.clean_before_build, tr.opt_clean_cache);
         });
 
-        ui.add_space(10.0);
+        ui.add_space(12.0);
 
         // Card 2: dist/ Generated Artifacts
         card_frame(tokens).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tr.dist_heading).strong().size(15.0));
+                ui.label(
+                    RichText::new(tr.dist_heading)
+                        .strong()
+                        .size(15.0)
+                        .color(tokens.text_strong),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let dist_dir = self.project.path.join("dist");
                     if ui
@@ -826,21 +990,27 @@ impl ForgeGuiApp {
             ui.add_space(6.0);
 
             if self.project.artifacts.is_empty() {
-                ui.label(RichText::new(tr.dist_empty).color(tokens.text_muted));
+                ui.label(RichText::new(tr.dist_empty).color(tokens.text_secondary));
             } else {
                 egui::Grid::new("dist_artifacts_grid")
                     .num_columns(2)
                     .striped(true)
-                    .min_col_width(140.0)
+                    .min_col_width(180.0)
                     .spacing([24.0, 6.0])
                     .show(ui, |ui| {
                         for art in &self.project.artifacts {
-                            ui.label(RichText::new(&art.name).monospace().size(12.5));
+                            ui.label(
+                                RichText::new(&art.name)
+                                    .monospace()
+                                    .size(12.5)
+                                    .color(tokens.text_primary),
+                            );
                             ui.label(
                                 RichText::new(&art.size_human)
                                     .monospace()
-                                    .size(12.0)
-                                    .color(tokens.accent),
+                                    .size(12.5)
+                                    .color(tokens.accent_fg)
+                                    .strong(),
                             );
                             ui.end_row();
                         }
@@ -853,9 +1023,18 @@ impl ForgeGuiApp {
         let tr = self.active_lang.tr();
         let busy = self.running_task.is_some();
 
-        ui.heading(RichText::new(tr.vms_heading).size(19.0).strong());
-        ui.label(RichText::new(tr.vms_desc).color(tokens.text_muted));
-        ui.add_space(8.0);
+        ui.label(
+            RichText::new(tr.vms_heading)
+                .size(20.0)
+                .strong()
+                .color(tokens.text_strong),
+        );
+        ui.label(
+            RichText::new(tr.vms_desc)
+                .size(13.5)
+                .color(tokens.text_secondary),
+        );
+        ui.add_space(10.0);
 
         let vms = self.env_snapshot.vms.clone();
         for vm in vms {
@@ -863,23 +1042,32 @@ impl ForgeGuiApp {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (badge_col, badge_txt) = match vm.state {
-                        VmState::Running => (tokens.success, tr.vm_running),
-                        VmState::Stopped => (tokens.warning, tr.vm_stopped),
+                        VmState::Running => (tokens.success_fg, tr.vm_running),
+                        VmState::Stopped => (tokens.warning_fg, tr.vm_stopped),
                         VmState::NotCreated => (tokens.text_muted, tr.vm_not_created),
                     };
                     ui.label(RichText::new("●").color(badge_col).size(14.0));
-                    ui.label(RichText::new(vm.display_name).strong().size(15.0));
+                    ui.label(
+                        RichText::new(vm.display_name)
+                            .strong()
+                            .size(15.0)
+                            .color(tokens.text_strong),
+                    );
                     ui.label(
                         RichText::new(format!("({})", vm.slug))
                             .monospace()
-                            .color(tokens.text_muted),
+                            .color(tokens.text_secondary),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(RichText::new(badge_txt).color(badge_col).strong());
                     });
                 });
-                ui.label(RichText::new(vm.role).size(12.5).color(tokens.text_muted));
-                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(vm.role)
+                        .size(13.0)
+                        .color(tokens.text_secondary),
+                );
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(!busy, egui::Button::new(tr.vm_up_btn))
@@ -904,80 +1092,283 @@ impl ForgeGuiApp {
                     }
                 });
             });
-            ui.add_space(8.0);
+            ui.add_space(10.0);
         }
     }
 
-    fn render_boxes_view(&mut self, ui: &mut egui::Ui, tokens: ThemeTokens) {
+    fn render_boxes_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tokens: ThemeTokens) {
         let tr = self.active_lang.tr();
-        ui.heading(RichText::new(tr.boxes_heading).size(19.0).strong());
-        ui.label(RichText::new(tr.boxes_desc).color(tokens.text_muted));
-        ui.add_space(8.0);
+        let busy = self.running_task.is_some();
 
+        ui.label(
+            RichText::new(tr.boxes_heading)
+                .size(20.0)
+                .strong()
+                .color(tokens.text_strong),
+        );
+        ui.label(
+            RichText::new(tr.boxes_desc)
+                .size(13.5)
+                .color(tokens.text_secondary),
+        );
+        ui.add_space(10.0);
+
+        // Card 1: Box Directory Selector + Auto-discovered locations
         card_frame(tokens).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(tr.box_dir_label).strong());
+            ui.label(
+                RichText::new(tr.box_dir_label)
+                    .strong()
+                    .size(14.5)
+                    .color(tokens.text_strong),
+            );
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.add(
+                let resp = ui.add(
                     egui::TextEdit::singleline(&mut self.prefs.box_out_dir)
-                        .desired_width(420.0)
+                        .desired_width(460.0)
                         .font(egui::TextStyle::Monospace),
                 );
+                if resp.changed() {
+                    self.refresh_box_archives();
+                }
                 if ui.button(tr.browse_btn).clicked() {
                     let start = PathBuf::from(&self.prefs.box_out_dir);
                     self.folder_picker =
                         Some(FolderPickerState::open(PickerTarget::BoxOut, &start));
                 }
+                let dir_path = PathBuf::from(&self.prefs.box_out_dir);
+                if ui
+                    .add_enabled(dir_path.is_dir(), egui::Button::new("📂"))
+                    .clicked()
+                {
+                    open_in_file_manager(&dir_path);
+                }
             });
+
+            if !self.env_snapshot.detected_box_dirs.is_empty() {
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(tr.box_detected_dirs)
+                            .size(12.5)
+                            .color(tokens.text_secondary),
+                    );
+                    let detected = self.env_snapshot.detected_box_dirs.clone();
+                    for dir in detected {
+                        let dir_str = dir.to_string_lossy().to_string();
+                        let active = self.prefs.box_out_dir == dir_str;
+                        if ui
+                            .selectable_label(
+                                active,
+                                RichText::new(&dir_str).monospace().size(12.0),
+                            )
+                            .clicked()
+                        {
+                            self.prefs.box_out_dir = dir_str;
+                            let _ = save_preferences(&self.prefs);
+                            self.refresh_box_archives();
+                        }
+                    }
+                });
+            }
         });
 
         ui.add_space(10.0);
 
+        // Card 2: Discovered .box files inside the selected folder (e.g. WD Elements AE/DEV-FORGE.box)
         card_frame(tokens).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(tr.boxes_installed_card).strong().size(15.0));
-            ui.add_space(4.0);
-            if self.env_snapshot.boxes.is_empty() {
-                ui.label(RichText::new(tr.boxes_none).color(tokens.text_muted));
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "{} ({})",
+                        tr.box_archives_card,
+                        self.box_archives.len()
+                    ))
+                    .strong()
+                    .size(15.0)
+                    .color(tokens.text_strong),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(tr.refresh_btn).clicked() {
+                        self.refresh_box_archives();
+                    }
+                });
+            });
+            ui.add_space(6.0);
+
+            if self.box_archives.is_empty() {
+                ui.label(RichText::new(tr.box_archives_empty).color(tokens.text_secondary));
             } else {
-                for b in &self.env_snapshot.boxes {
-                    ui.label(RichText::new(format!("• {b}")).monospace().size(12.5));
+                let archives = self.box_archives.clone();
+                for arch in archives {
+                    egui::Frame::NONE
+                        .fill(tokens.bg_subtle)
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(10, 8))
+                        .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!("📦 {}", arch.file_name))
+                                        .monospace()
+                                        .size(13.0)
+                                        .color(tokens.text_strong)
+                                        .strong(),
+                                );
+                                ui.label(
+                                    RichText::new(&arch.size_human)
+                                        .monospace()
+                                        .size(12.5)
+                                        .color(tokens.accent_fg)
+                                        .strong(),
+                                );
+                                if arch.has_sha256 {
+                                    ui.label(
+                                        RichText::new("✔ SHA-256")
+                                            .size(12.0)
+                                            .color(tokens.success_fg)
+                                            .strong(),
+                                    );
+                                }
+
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let vm_target = arch
+                                        .inferred_machine
+                                        .clone()
+                                        .unwrap_or_else(|| self.selected_vm.clone());
+                                    if ui
+                                        .add_enabled(
+                                            !busy,
+                                            egui::Button::new(
+                                                RichText::new(format!(
+                                                    "{} → {}",
+                                                    tr.box_install_btn, vm_target
+                                                ))
+                                                .color(tokens.cta_text)
+                                                .strong(),
+                                            )
+                                            .fill(tokens.cta_fill),
+                                        )
+                                        .clicked()
+                                    {
+                                        let p_str = arch.full_path.to_string_lossy().to_string();
+                                        if is_safe_path_arg(&p_str) {
+                                            self.start_cli_task(
+                                                "box install",
+                                                vec![
+                                                    "box".into(),
+                                                    "install".into(),
+                                                    vm_target,
+                                                    "-b".into(),
+                                                    p_str,
+                                                ],
+                                                ctx,
+                                            );
+                                        }
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(6.0);
                 }
             }
         });
 
         ui.add_space(10.0);
 
+        // Card 3: Vagrant Registered Boxes
         card_frame(tokens).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(tr.storage_card).strong().size(15.0));
+            ui.label(
+                RichText::new(tr.boxes_installed_card)
+                    .strong()
+                    .size(15.0)
+                    .color(tokens.text_strong),
+            );
             ui.add_space(6.0);
+            if self.env_snapshot.boxes.is_empty() {
+                ui.label(RichText::new(tr.boxes_none).color(tokens.text_secondary));
+            } else {
+                for b in &self.env_snapshot.boxes {
+                    ui.label(
+                        RichText::new(format!("• {b}"))
+                            .monospace()
+                            .size(12.5)
+                            .color(tokens.text_primary),
+                    );
+                }
+            }
+        });
+
+        ui.add_space(10.0);
+
+        // Card 4: Mounted Storage Capacity Bars (High-Contrast Custom Painter)
+        card_frame(tokens).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(
+                RichText::new(tr.storage_card)
+                    .strong()
+                    .size(15.0)
+                    .color(tokens.text_strong),
+            );
+            ui.add_space(8.0);
             for d in &self.env_snapshot.disks {
-                let ratio = if d.total_gb > 0.0 {
+                let used_ratio = if d.total_gb > 0.0 {
                     ((d.total_gb - d.free_gb) / d.total_gb).clamp(0.0, 1.0) as f32
                 } else {
                     0.0
                 };
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&d.mount).monospace().strong());
-                    ui.label(
-                        RichText::new(format!("({})", d.fs))
-                            .color(tokens.text_muted)
-                            .size(12.0),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "{:.1} GB {} {:.1} GB",
-                                d.free_gb, tr.free_of, d.total_gb
-                            ))
-                            .monospace()
-                            .size(12.0),
-                        );
+                let pct = (used_ratio * 100.0).round() as u32;
+                let bar_color = if used_ratio >= 0.90 {
+                    tokens.error_fg
+                } else if used_ratio >= 0.78 {
+                    tokens.warning_fg
+                } else {
+                    tokens.accent_fg
+                };
+                let icon = if d.is_network { "🌐" } else { "💾" };
+
+                egui::Frame::NONE
+                    .fill(tokens.bg_subtle)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("{icon} {}", d.mount))
+                                    .monospace()
+                                    .size(13.0)
+                                    .color(tokens.text_strong)
+                                    .strong(),
+                            );
+                            ui.label(
+                                RichText::new(format!("[{}]", d.fs))
+                                    .monospace()
+                                    .size(12.0)
+                                    .color(tokens.text_secondary),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{:.1} GB {} {:.1} GB  ({pct}% {})",
+                                        d.free_gb, tr.free_of, d.total_gb, tr.disk_used
+                                    ))
+                                    .monospace()
+                                    .size(12.5)
+                                    .color(tokens.text_primary)
+                                    .strong(),
+                                );
+                            });
+                        });
+                        ui.add_space(4.0);
+                        draw_capacity_bar(ui, used_ratio, bar_color, tokens);
                     });
-                });
-                ui.add(egui::ProgressBar::new(ratio).desired_height(6.0));
-                ui.add_space(4.0);
+                ui.add_space(6.0);
             }
         });
     }
@@ -991,17 +1382,30 @@ impl ForgeGuiApp {
         let tr = self.active_lang.tr();
         let busy = self.running_task.is_some();
 
-        ui.heading(RichText::new(tr.settings_heading).size(19.0).strong());
-        ui.add_space(8.0);
+        ui.label(
+            RichText::new(tr.settings_heading)
+                .size(20.0)
+                .strong()
+                .color(tokens.text_strong),
+        );
+        ui.add_space(10.0);
 
-        // Card 1: Default Preferences (~/.dev-forge/config.toml)
         card_frame(tokens).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(tr.defaults_card).strong().size(15.0));
-            ui.add_space(6.0);
+            ui.label(
+                RichText::new(tr.defaults_card)
+                    .strong()
+                    .size(15.0)
+                    .color(tokens.text_strong),
+            );
+            ui.add_space(8.0);
 
             ui.horizontal(|ui| {
-                ui.label(tr.lang_label);
+                ui.label(
+                    RichText::new(tr.lang_label)
+                        .color(tokens.text_secondary)
+                        .strong(),
+                );
                 let current_txt = match self.prefs.language {
                     None => tr.lang_auto.to_string(),
                     Some(_) => format!(
@@ -1048,12 +1452,16 @@ impl ForgeGuiApp {
                 }
             });
 
-            ui.add_space(6.0);
-            ui.label(tr.staging_dir_label);
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(tr.staging_dir_label)
+                    .color(tokens.text_secondary)
+                    .strong(),
+            );
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.prefs.staging_dir)
-                        .desired_width(400.0)
+                        .desired_width(420.0)
                         .font(egui::TextStyle::Monospace),
                 );
                 if ui.button(tr.browse_btn).clicked() {
@@ -1063,9 +1471,19 @@ impl ForgeGuiApp {
                 }
             });
 
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.button(tr.save_defaults_btn).clicked() {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(tr.save_defaults_btn)
+                                .color(tokens.cta_text)
+                                .strong(),
+                        )
+                        .fill(tokens.cta_fill),
+                    )
+                    .clicked()
+                {
                     self.sync_build_options_to_prefs();
                     if let Err(e) = save_preferences(&self.prefs) {
                         self.logs.push(format!("[ERROR] {e}"));
@@ -1076,17 +1494,22 @@ impl ForgeGuiApp {
                 if ui.button(tr.reset_defaults_btn).clicked() {
                     self.prefs = reset_preferences();
                     self.active_lang = resolve_active_language(&self.prefs);
+                    self.refresh_box_archives();
                 }
             });
         });
 
-        ui.add_space(10.0);
+        ui.add_space(12.0);
 
-        // Card 2: Isolated Diagnostic & Debugging Surface (`ui-ux.md` Invariant)
         card_frame(tokens).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(tr.diag_card).strong().size(15.0));
-            ui.label(RichText::new(tr.diag_desc).color(tokens.text_muted));
+            ui.label(
+                RichText::new(tr.diag_card)
+                    .strong()
+                    .size(15.0)
+                    .color(tokens.text_strong),
+            );
+            ui.label(RichText::new(tr.diag_desc).color(tokens.text_secondary));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
@@ -1128,7 +1551,7 @@ impl ForgeGuiApp {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_width(500.0)
+            .default_width(510.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -1141,17 +1564,26 @@ impl ForgeGuiApp {
                         ui.add_space(8.0);
                     }
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("dev-forge v1.0.0").strong().size(16.0));
-                        ui.label(RichText::new(tr.app_subtitle).color(tokens.text_muted));
-                        ui.label(RichText::new(sec_title).color(tokens.accent).strong());
+                        ui.label(
+                            RichText::new("dev-forge v1.0.0")
+                                .strong()
+                                .size(16.0)
+                                .color(tokens.text_strong),
+                        );
+                        ui.label(RichText::new(tr.app_subtitle).color(tokens.text_secondary));
+                        ui.label(RichText::new(sec_title).color(tokens.accent_fg).strong());
                     });
                 });
                 ui.separator();
-                ui.label(sec_body);
+                ui.label(RichText::new(sec_body).color(tokens.text_primary));
                 ui.add_space(8.0);
                 ui.separator();
-                ui.label(RichText::new(tr.help_shortcuts_title).strong());
-                ui.label(RichText::new(tr.help_shortcuts_body).color(tokens.text_muted));
+                ui.label(
+                    RichText::new(tr.help_shortcuts_title)
+                        .strong()
+                        .color(tokens.text_strong),
+                );
+                ui.label(RichText::new(tr.help_shortcuts_body).color(tokens.text_secondary));
             });
         self.help_open = open;
     }
@@ -1169,14 +1601,15 @@ impl ForgeGuiApp {
             .open(&mut keep_open)
             .collapsible(false)
             .resizable(true)
-            .default_size([520.0, 360.0])
+            .default_size([540.0, 360.0])
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(tr.picker_current).color(tokens.text_muted));
+                    ui.label(RichText::new(tr.picker_current).color(tokens.text_secondary));
                     ui.label(
                         RichText::new(picker.current_dir.display().to_string())
                             .monospace()
+                            .color(tokens.text_strong)
                             .strong(),
                     );
                 });
@@ -1191,10 +1624,10 @@ impl ForgeGuiApp {
                         .add(
                             egui::Button::new(
                                 RichText::new(tr.picker_select)
-                                    .color(tokens.accent_text)
+                                    .color(tokens.cta_text)
                                     .strong(),
                             )
-                            .fill(tokens.accent),
+                            .fill(tokens.cta_fill),
                         )
                         .clicked()
                     {
@@ -1233,6 +1666,7 @@ impl ForgeGuiApp {
                 PickerTarget::BoxOut => {
                     self.prefs.box_out_dir = chosen.to_string_lossy().to_string();
                     let _ = save_preferences(&self.prefs);
+                    self.refresh_box_archives();
                 }
                 PickerTarget::Staging => {
                     self.prefs.staging_dir = chosen.to_string_lossy().to_string();
@@ -1256,11 +1690,10 @@ impl ForgeGuiApp {
 
 impl eframe::App for ForgeGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Dynamic Screen Height Clamping (`ui-ux.md`: min(MAX_HEIGHT, screen_height - 100px))
         if !self.clamped_window_once {
             if let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) {
-                let clamped_h = (monitor.y - 100.0).clamp(520.0, 780.0);
-                let clamped_w = (monitor.x - 120.0).clamp(840.0, 1100.0);
+                let clamped_h = (monitor.y - 100.0).clamp(540.0, 780.0);
+                let clamped_w = (monitor.x - 120.0).clamp(860.0, 1120.0);
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
                     clamped_w, clamped_h,
                 )));
@@ -1269,6 +1702,7 @@ impl eframe::App for ForgeGuiApp {
         }
 
         self.poll_background_channels(ctx);
+        self.drive_screenshot_harness(ctx);
         self.handle_shortcuts(ctx);
         let tokens = apply_theme(ctx, self.prefs.dark_mode);
 
@@ -1277,14 +1711,12 @@ impl eframe::App for ForgeGuiApp {
             self.render_tier2_context_toolbar(ctx, tokens);
         }
 
-        // Persistent Bottom Dock MUST be declared before CentralPanel so it never scrolls off-screen
         self.render_persistent_bottom_dock(ctx, tokens);
 
         if !self.clean_canvas {
             self.render_side_nav(ctx, tokens);
         }
 
-        // Dedicated Vertical Scroll Container for central content (`ui-ux.md`)
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
@@ -1297,13 +1729,35 @@ impl eframe::App for ForgeGuiApp {
                     .show(ui, |ui| match self.active_tab {
                         ActiveTab::Build => self.render_build_view(ui, tokens),
                         ActiveTab::Vms => self.render_vms_view(ui, ctx, tokens),
-                        ActiveTab::Boxes => self.render_boxes_view(ui, tokens),
+                        ActiveTab::Boxes => self.render_boxes_view(ui, ctx, tokens),
                         ActiveTab::Settings => self.render_settings_view(ui, ctx, tokens),
                     });
             });
 
         self.render_contextual_help_modal(ctx, tokens);
         self.render_folder_picker_modal(ctx, tokens);
+    }
+}
+
+/// Paints a crisp, high-contrast rounded capacity bar visible in both Dark and Light modes.
+fn draw_capacity_bar(ui: &mut egui::Ui, ratio: f32, fill_color: Color32, tokens: ThemeTokens) {
+    let desired = Vec2::new(ui.available_width(), 9.0);
+    let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let radius = CornerRadius::same(4);
+        ui.painter().rect(
+            rect,
+            radius,
+            tokens.bar_track,
+            Stroke::new(1.0_f32, tokens.border_subtle),
+            StrokeKind::Inside,
+        );
+        let fill_w =
+            (rect.width() * ratio.clamp(0.0, 1.0)).max(if ratio > 0.0 { 4.0 } else { 0.0 });
+        if fill_w > 0.0 {
+            let fill_rect = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
+            ui.painter().rect_filled(fill_rect, radius, fill_color);
+        }
     }
 }
 
@@ -1335,4 +1789,16 @@ pub fn load_window_icon() -> Option<egui::IconData> {
         width,
         height,
     })
+}
+
+fn save_color_image_png(img: &egui::ColorImage, path: &Path) {
+    let w = img.width() as u32;
+    let h = img.height() as u32;
+    let mut raw = Vec::with_capacity((w * h * 4) as usize);
+    for px in &img.pixels {
+        raw.extend_from_slice(&px.to_srgba_unmultiplied());
+    }
+    if let Some(buf) = image::RgbaImage::from_raw(w, h, raw) {
+        let _ = buf.save(path);
+    }
 }

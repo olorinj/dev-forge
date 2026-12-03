@@ -8,6 +8,7 @@ mod theme;
 
 use app::{load_window_icon, ForgeGuiApp};
 use eframe::egui;
+use std::path::PathBuf;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -29,6 +30,10 @@ fn main() {
     }
 
     let reset_cfg = args.iter().any(|a| a == "--reset-config");
+    let screenshot_dir = args
+        .windows(2)
+        .find(|w| w[0] == "--dump-screenshots")
+        .map(|w| PathBuf::from(&w[1]));
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("dev-forge")
@@ -47,7 +52,7 @@ fn main() {
     if let Err(err) = eframe::run_native(
         "dev-forge",
         options,
-        Box::new(move |cc| Ok(Box::new(ForgeGuiApp::new(cc, reset_cfg)))),
+        Box::new(move |cc| Ok(Box::new(ForgeGuiApp::new(cc, reset_cfg, screenshot_dir)))),
     ) {
         eprintln!("[dev-forge-gui : ERROR] {err}");
         std::process::exit(1);

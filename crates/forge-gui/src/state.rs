@@ -119,21 +119,69 @@ pub fn get_recent_projects_path() -> PathBuf {
     get_user_config_dir().join("recent_projects.json")
 }
 
-fn detect_default_box_dir() -> String {
-    // Prefer an already-existing DEV-FORGE.box folder on mounted user media if present
+pub fn discover_box_directories() -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut push_unique = |p: PathBuf| {
+        if p.is_dir() && !found.contains(&p) {
+            found.push(p);
+        }
+    };
+
     #[cfg(target_os = "linux")]
-    if let Some(user_dirs) = directories::UserDirs::new() {
-        if let Some(username) = user_dirs.home_dir().file_name() {
-            let run_media = Path::new("/run/media").join(username);
-            if let Ok(entries) = std::fs::read_dir(run_media) {
+    {
+        let mut media_roots = Vec::new();
+        if let Some(user_dirs) = directories::UserDirs::new() {
+            if let Some(username) = user_dirs.home_dir().file_name() {
+                media_roots.push(Path::new("/run/media").join(username));
+                media_roots.push(Path::new("/media").join(username));
+            }
+        }
+        media_roots.push(PathBuf::from("/mnt"));
+        media_roots.push(PathBuf::from("/media"));
+
+        for root in media_roots {
+            if let Ok(entries) = std::fs::read_dir(&root) {
                 for entry in entries.flatten() {
-                    let candidate = entry.path().join("DEV-FORGE.box");
-                    if candidate.is_dir() {
-                        return candidate.to_string_lossy().to_string();
+                    let mount = entry.path();
+                    if !mount.is_dir() {
+                        continue;
+                    }
+                    for sub in ["DEV-FORGE.box", "dev-forge.box", "vagrant-boxes", "boxes"] {
+                        let cand = mount.join(sub);
+                        if cand.is_dir() {
+                            push_unique(cand);
+                        }
                     }
                 }
             }
         }
+    }
+
+    let default_local = get_user_config_dir().join("boxes");
+    if default_local.is_dir() {
+        push_unique(default_local);
+    }
+
+    found.sort_by_key(|d| std::cmp::Reverse(has_any_box_file(d)));
+    found
+}
+
+pub fn has_any_box_file(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("box"))
+        })
+}
+
+fn detect_default_box_dir() -> String {
+    if let Some(first) = discover_box_directories().into_iter().next() {
+        return first.to_string_lossy().to_string();
     }
     get_user_config_dir()
         .join("boxes")
@@ -141,13 +189,23 @@ fn detect_default_box_dir() -> String {
         .to_string()
 }
 
-/// Safely loads `[gui]` preferences from `~/.dev-forge/config.toml` without disturbing host keys.
+/// Safely loads `[gui]` preferences from `~/.dev-forge/config.toml`, auto-selecting a mounted
+/// `.box` folder if the saved path does not currently contain `.box` files.
 pub fn load_preferences() -> GuiPreferences {
     let path = get_toml_path();
     if let Ok(content) = std::fs::read_to_string(&path) {
         if let Ok(table) = content.parse::<toml::Table>() {
             if let Some(gui_val) = table.get("gui") {
-                if let Ok(prefs) = gui_val.clone().try_into::<GuiPreferences>() {
+                if let Ok(mut prefs) = gui_val.clone().try_into::<GuiPreferences>() {
+                    let configured = Path::new(&prefs.box_out_dir);
+                    if !has_any_box_file(configured) {
+                        if let Some(best) = discover_box_directories()
+                            .into_iter()
+                            .find(|d| has_any_box_file(d))
+                        {
+                            prefs.box_out_dir = best.to_string_lossy().to_string();
+                        }
+                    }
                     return prefs;
                 }
             }
@@ -373,17 +431,75 @@ pub struct VmStatusCard {
 }
 
 #[derive(Debug, Clone)]
+pub struct LocalBoxArchive {
+    pub file_name: String,
+    pub full_path: PathBuf,
+    pub size_human: String,
+    pub has_sha256: bool,
+    pub inferred_machine: Option<String>,
+}
+
+pub fn scan_box_archives(dir: &Path) -> Vec<LocalBoxArchive> {
+    let mut items = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return items;
+    };
+
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let is_box = p
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("box"));
+        if !is_box {
+            continue;
+        }
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        let size_human = entry
+            .metadata()
+            .map(|m| format_bytes(m.len()))
+            .unwrap_or_else(|_| "0 B".to_string());
+        let sha_path = PathBuf::from(format!("{}.sha256", p.display()));
+        let has_sha256 = sha_path.is_file();
+        let lower = file_name.to_lowercase();
+        let inferred_machine = if lower.contains("linux") {
+            Some("forge-linux".to_string())
+        } else if lower.contains("windows") {
+            Some("forge-windows".to_string())
+        } else if lower.contains("runner") {
+            Some("forge-runner".to_string())
+        } else {
+            None
+        };
+
+        items.push(LocalBoxArchive {
+            file_name,
+            full_path: p,
+            size_human,
+            has_sha256,
+            inferred_machine,
+        });
+    }
+    items.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+    items
+}
+
+#[derive(Debug, Clone)]
 pub struct DiskMountInfo {
     pub mount: String,
     pub fs: String,
     pub free_gb: f64,
     pub total_gb: f64,
+    pub is_network: bool,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct EnvironmentSnapshot {
     pub vms: Vec<VmStatusCard>,
     pub boxes: Vec<String>,
+    pub detected_box_dirs: Vec<PathBuf>,
     pub disks: Vec<DiskMountInfo>,
 }
 
@@ -433,9 +549,15 @@ pub fn probe_environment_snapshot() -> EnvironmentSnapshot {
     }
 
     let boxes = probe_vagrant_boxes();
+    let detected_box_dirs = discover_box_directories();
     let disks = probe_local_disks();
 
-    EnvironmentSnapshot { vms, boxes, disks }
+    EnvironmentSnapshot {
+        vms,
+        boxes,
+        detected_box_dirs,
+        disks,
+    }
 }
 
 fn run_vbox_list(sub: &str) -> Vec<String> {
@@ -458,6 +580,7 @@ fn run_vbox_list(sub: &str) -> Vec<String> {
 }
 
 fn probe_vagrant_boxes() -> Vec<String> {
+    let mut results = Vec::new();
     let out = if cfg!(unix) {
         Command::new("timeout")
             .args(["3", "vagrant", "box", "list"])
@@ -467,30 +590,67 @@ fn probe_vagrant_boxes() -> Vec<String> {
     };
     if let Ok(o) = out {
         if o.status.success() {
-            return String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
+            for line in String::from_utf8_lossy(&o.stdout).lines() {
+                let t = line.trim();
+                if !t.is_empty() && !t.contains("There are no installed boxes") {
+                    results.push(t.to_string());
+                }
+            }
         }
     }
-    Vec::new()
+
+    let mut box_homes = Vec::new();
+    if let Ok(vh) = std::env::var("VAGRANT_HOME") {
+        box_homes.push(PathBuf::from(vh).join("boxes"));
+    }
+    if let Some(ud) = directories::UserDirs::new() {
+        box_homes.push(ud.home_dir().join(".vagrant.d").join("boxes"));
+    }
+    box_homes.push(PathBuf::from("/mnt/data/vagrant/boxes"));
+
+    for bh in box_homes {
+        if let Ok(rd) = std::fs::read_dir(&bh) {
+            for entry in rd.flatten() {
+                if entry.path().is_dir() {
+                    let slug = entry
+                        .file_name()
+                        .to_string_lossy()
+                        .replace("-VAGRANTSLASH-", "/");
+                    if !slug.starts_with('.') && !results.iter().any(|r| r.starts_with(&slug)) {
+                        results.push(format!("{slug} ({})", bh.display()));
+                    }
+                }
+            }
+        }
+    }
+    results.sort();
+    results
 }
 
 fn probe_local_disks() -> Vec<DiskMountInfo> {
     let raw_disks = Disks::new_with_refreshed_list();
     let mut out = Vec::new();
     let mut seen = Vec::new();
+    let net_fs = [
+        "cifs",
+        "smbfs",
+        "nfs",
+        "nfs4",
+        "sshfs",
+        "fuse.sshfs",
+        "davfs",
+    ];
     for d in raw_disks.list() {
         let mount = d.mount_point().to_string_lossy().to_string();
         let fs = String::from_utf8_lossy(d.file_system().as_encoded_bytes()).to_string();
+        let fs_lower = fs.to_lowercase();
         if mount.starts_with("/sys")
             || mount.starts_with("/proc")
             || mount.starts_with("/dev")
             || (mount.starts_with("/run") && !mount.starts_with("/run/media"))
             || mount.starts_with("/boot")
-            || fs == "tmpfs"
-            || fs == "efivarfs"
+            || fs_lower == "tmpfs"
+            || fs_lower == "efivarfs"
         {
             continue;
         }
@@ -498,13 +658,22 @@ fn probe_local_disks() -> Vec<DiskMountInfo> {
             continue;
         }
         seen.push(mount.clone());
+        let is_network = net_fs.iter().any(|n| fs_lower.contains(n));
         out.push(DiskMountInfo {
             mount,
             fs,
             free_gb: (d.available_space() as f64) / (1024.0 * 1024.0 * 1024.0),
             total_gb: (d.total_space() as f64) / (1024.0 * 1024.0 * 1024.0),
+            is_network,
         });
     }
+    out.sort_by(|a, b| {
+        a.is_network.cmp(&b.is_network).then_with(|| {
+            b.free_gb
+                .partial_cmp(&a.free_gb)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+    });
     out
 }
 
@@ -676,5 +845,42 @@ mod tests {
         assert!(!is_safe_path_arg("--malicious-flag"));
         assert!(!is_safe_path_arg("bad\npath"));
         assert!(!is_safe_path_arg(""));
+    }
+
+    #[test]
+    fn test_scan_box_archives_with_spaces_and_sha256() {
+        let tmp = std::env::temp_dir().join("dev_forge_gui_box_scan_test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let dir_with_space = tmp.join("WD Elements AE").join("DEV-FORGE.box");
+        std::fs::create_dir_all(&dir_with_space).unwrap();
+        std::fs::write(
+            dir_with_space.join("dev-forge-forge-linux-v1.0.0.box"),
+            b"dummybox",
+        )
+        .unwrap();
+        std::fs::write(
+            dir_with_space.join("dev-forge-forge-linux-v1.0.0.box.sha256"),
+            b"abc123",
+        )
+        .unwrap();
+        std::fs::write(
+            dir_with_space.join("dev-forge-forge-windows-v1.0.0.box"),
+            b"dummywin",
+        )
+        .unwrap();
+
+        let archives = scan_box_archives(&dir_with_space);
+        assert_eq!(archives.len(), 2);
+        assert_eq!(archives[0].file_name, "dev-forge-forge-linux-v1.0.0.box");
+        assert!(archives[0].has_sha256);
+        assert_eq!(archives[0].inferred_machine.as_deref(), Some("forge-linux"));
+        assert_eq!(archives[1].file_name, "dev-forge-forge-windows-v1.0.0.box");
+        assert!(!archives[1].has_sha256);
+        assert_eq!(
+            archives[1].inferred_machine.as_deref(),
+            Some("forge-windows")
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

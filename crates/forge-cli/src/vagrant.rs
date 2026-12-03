@@ -776,9 +776,14 @@ fn build_on_linux(
                 };
 
                 let bundle_step = if build_gui && copy_bundles {
-                    "find /tmp/cargo-target/release/bundle/ src-tauri/target/release/bundle/ target/release/bundle/ -type f \\( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \\) -exec cp {} /workspace/dist/ \\; 2>/dev/null || true"
+                    format!(
+                        "for bf in $(find /tmp/cargo-target/release/bundle/ src-tauri/target/release/bundle/ target/release/bundle/ -type f \\( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \\) 2>/dev/null); do \
+                            ext=\"${{bf##*.}}\"; \
+                            cp \"$bf\" \"/workspace/dist/{app_name}-{raw_ver}-linux-amd64.$ext\" 2>/dev/null || true; \
+                        done"
+                    )
                 } else {
-                    ""
+                    String::new()
                 };
 
                 format!(
@@ -1134,9 +1139,11 @@ fn build_on_windows(
 
                 let gui_part = if build_gui {
                     let copy_bundles_ps = if package == BuildPackage::All || package == BuildPackage::Bundle {
-                        "@('src-tauri\\target\\release\\bundle', 'target\\release\\bundle', 'C:\\target\\release\\bundle') | ForEach-Object { if (Test-Path $_) { Copy-Item -Recurse \"$_\\*\" C:\\workspace\\dist\\ -Force -ErrorAction SilentlyContinue } }; "
+                        format!(
+                            "@('src-tauri\\target\\release\\bundle', 'target\\release\\bundle', 'C:\\target\\release\\bundle') | ForEach-Object {{ if (Test-Path $_) {{ Get-ChildItem -Path $_ -Recurse -File | ForEach-Object {{ if ($_.Extension -eq '.msi') {{ Copy-Item $_.FullName 'C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64.msi' -Force }} elseif ($_.Name -like '*-setup.exe') {{ Copy-Item $_.FullName 'C:\\workspace\\dist\\{app_name}-{raw_ver}-windows-amd64-setup.exe' -Force }} }} }} }}; "
+                        )
                     } else {
-                        ""
+                        String::new()
                     };
                     let cp_canonical = if is_single { String::new() } else { format!("Copy-Item $guiSource 'C:\\workspace\\dist\\{app_name}-gui-portable-windows.x86_64.exe' -Force; ") };
 
