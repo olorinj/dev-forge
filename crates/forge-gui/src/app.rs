@@ -546,6 +546,7 @@ impl ForgeGuiApp {
                             ("linux", "Linux"),
                             ("windows", "Windows"),
                             ("macos", "macOS"),
+                            ("linux-macos", "Linux + macOS"),
                         ] {
                             if ui.selectable_label(self.target == val, lbl).clicked() {
                                 self.target = val.to_string();

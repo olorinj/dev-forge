@@ -136,7 +136,8 @@ pub fn prompt_menu(args: &mut BuildArgs) -> io::Result<()> {
         println!("  [2] Solo Linux");
         println!("  [3] Solo Windows");
         println!("  [4] Solo macOS");
-        print!("{}", "Opción [1-4] (Intro para opción 1): ".bold());
+        println!("  [5] Linux + macOS (misma VM)");
+        print!("{}", "Opción [1-5] (Intro para opción 1): ".bold());
         io::stdout().flush()?;
 
         let mut input = String::new();
@@ -145,6 +146,7 @@ pub fn prompt_menu(args: &mut BuildArgs) -> io::Result<()> {
             "2" => args.target = Some(TargetPlatform::Linux),
             "3" => args.target = Some(TargetPlatform::Windows),
             "4" => args.target = Some(TargetPlatform::Macos),
+            "5" => args.target = Some(TargetPlatform::LinuxMacos),
             _ => args.target = Some(TargetPlatform::All),
         }
     }

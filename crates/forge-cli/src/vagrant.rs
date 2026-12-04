@@ -532,6 +532,9 @@ pub fn cmd_build(args: &mut BuildArgs) -> Result<()> {
         TargetPlatform::Macos => {
             build_on_linux(&project_path, &ptype, args, &envs, false, true)?;
         }
+        TargetPlatform::LinuxMacos => {
+            build_on_linux(&project_path, &ptype, args, &envs, true, true)?;
+        }
         TargetPlatform::Windows => {
             build_on_windows(&project_path, &ptype, args, &envs)?;
         }

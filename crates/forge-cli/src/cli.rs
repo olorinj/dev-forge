@@ -429,6 +429,7 @@ pub enum TargetPlatform {
     Linux,
     Windows,
     Macos,
+    LinuxMacos,
     All,
 }
 
@@ -438,6 +439,7 @@ impl std::fmt::Display for TargetPlatform {
             Self::Linux => write!(f, "linux"),
             Self::Windows => write!(f, "windows"),
             Self::Macos => write!(f, "macos"),
+            Self::LinuxMacos => write!(f, "linux-macos"),
             Self::All => write!(f, "all"),
         }
     }
