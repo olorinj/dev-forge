@@ -125,6 +125,55 @@ log_ok "Binario shim 'dev-forge' instalado en: ${TARGET_SHIM}"
 log_ok "Binario CLI 'dev-forge-cli' instalado en: ${TARGET_CLI}"
 [ -f "$TARGET_GUI" ] && log_ok "Binario GUI 'dev-forge-gui' instalado en: ${TARGET_GUI}"
 
+# 3b. Entrada en el menú de aplicaciones y acceso directo en el escritorio (si hay entorno gráfico)
+if [ -f "$TARGET_GUI" ] && { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || [ -d "${HOME}/.local/share/applications" ]; }; then
+    ICON_SRC="${SCRIPT_DIR}/crates/forge-gui/assets/icon.png"
+    ICON_DIR="${HOME}/.local/share/icons/hicolor/256x256/apps"
+    ICON_NAME="dev-forge"
+    if [ -f "$ICON_SRC" ]; then
+        mkdir -p "$ICON_DIR"
+        cp -f "$ICON_SRC" "${ICON_DIR}/dev-forge.png"
+        ICON_NAME="${ICON_DIR}/dev-forge.png"
+        command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
+    fi
+
+    APPS_DIR="${HOME}/.local/share/applications"
+    mkdir -p "$APPS_DIR"
+    DESKTOP_FILE="${APPS_DIR}/dev-forge.desktop"
+    cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=DevForge
+Comment=Orquestador de compilación multiplataforma
+Exec=${TARGET_GUI}
+Icon=${ICON_NAME}
+Terminal=false
+Categories=Development;Building;
+StartupWMClass=dev-forge-gui
+EOF
+    chmod +x "$DESKTOP_FILE"
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" 2>/dev/null || true
+    log_ok "Entrada de menú creada en: ${DESKTOP_FILE}"
+
+    DESKTOP_DIR=""
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    fi
+    if [ -z "$DESKTOP_DIR" ] || [ ! -d "$DESKTOP_DIR" ]; then
+        if [ -d "${HOME}/Escritorio" ]; then
+            DESKTOP_DIR="${HOME}/Escritorio"
+        elif [ -d "${HOME}/Desktop" ]; then
+            DESKTOP_DIR="${HOME}/Desktop"
+        fi
+    fi
+    if [ -n "$DESKTOP_DIR" ] && [ -d "$DESKTOP_DIR" ]; then
+        cp -f "$DESKTOP_FILE" "${DESKTOP_DIR}/dev-forge.desktop"
+        chmod +x "${DESKTOP_DIR}/dev-forge.desktop"
+        log_ok "Acceso directo creado en el escritorio: ${DESKTOP_DIR}/dev-forge.desktop"
+    fi
+fi
+
 # 4. Configuración automática de PATH en el perfil del usuario
 PATH_UPDATED=0
 case ":$PATH:" in

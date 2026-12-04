@@ -222,6 +222,9 @@ pub struct Translations {
     pub status_failed: &'static str,
     pub toggle_logs_btn: &'static str,
     pub clear_logs_btn: &'static str,
+    pub open_log_btn: &'static str,
+    pub maximize_logs_btn: &'static str,
+    pub restore_logs_btn: &'static str,
     pub build_now_btn: &'static str,
     pub cancel_btn: &'static str,
 
@@ -325,6 +328,9 @@ pub static ES: Translations = Translations {
     status_failed: "La operación terminó con errores",
     toggle_logs_btn: "Consola",
     clear_logs_btn: "Limpiar",
+    open_log_btn: "Abrir log",
+    maximize_logs_btn: "Ampliar",
+    restore_logs_btn: "Restaurar",
     build_now_btn: "▶ Compilar ahora",
     cancel_btn: "✖ Cancelar",
 
@@ -426,6 +432,9 @@ pub static EN: Translations = Translations {
     status_failed: "Operation finished with errors",
     toggle_logs_btn: "Console",
     clear_logs_btn: "Clear",
+    open_log_btn: "Open log",
+    maximize_logs_btn: "Maximize",
+    restore_logs_btn: "Restore",
     build_now_btn: "▶ Build now",
     cancel_btn: "✖ Cancel",
 
@@ -527,6 +536,9 @@ pub static ZH: Translations = Translations {
     status_failed: "操作执行失败",
     toggle_logs_btn: "日志控制台",
     clear_logs_btn: "清空",
+    open_log_btn: "打开日志",
+    maximize_logs_btn: "最大化",
+    restore_logs_btn: "还原",
     build_now_btn: "▶ 立即构建",
     cancel_btn: "✖ 取消",
 
@@ -628,6 +640,9 @@ pub static DE: Translations = Translations {
     status_failed: "Vorgang mit Fehlern beendet",
     toggle_logs_btn: "Konsole",
     clear_logs_btn: "Leeren",
+    open_log_btn: "Log öffnen",
+    maximize_logs_btn: "Maximieren",
+    restore_logs_btn: "Wiederherstellen",
     build_now_btn: "▶ Jetzt kompilieren",
     cancel_btn: "✖ Abbrechen",
 
@@ -729,6 +744,9 @@ pub static FR: Translations = Translations {
     status_failed: "L'opération s'est terminée avec des erreurs",
     toggle_logs_btn: "Console",
     clear_logs_btn: "Effacer",
+    open_log_btn: "Ouvrir log",
+    maximize_logs_btn: "Agrandir",
+    restore_logs_btn: "Restaurer",
     build_now_btn: "▶ Compiler maintenant",
     cancel_btn: "✖ Annuler",
 

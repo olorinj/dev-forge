@@ -114,6 +114,7 @@ pub struct ForgeGuiApp {
     running_task: Option<RunningTask>,
     last_outcome: LastOutcome,
     logs: BoundedLog,
+    dock_log_maximized: bool,
 
     // Assets & modals
     anvil_texture: Option<TextureHandle>,
@@ -178,6 +179,7 @@ impl ForgeGuiApp {
             running_task: None,
             last_outcome: LastOutcome::Idle,
             logs: BoundedLog::new(),
+            dock_log_maximized: false,
             anvil_texture,
             folder_picker: None,
             screenshot_harness,
@@ -734,122 +736,160 @@ impl ForgeGuiApp {
 
     fn render_persistent_bottom_dock(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
         let tr = self.active_lang.tr();
-        let log_height = if self.prefs.dock_log_open { 140.0 } else { 0.0 };
+        let frame = egui::Frame::NONE
+            .fill(tokens.bg_surface)
+            .inner_margin(Margin::symmetric(14, 6))
+            .stroke(Stroke::new(1.0_f32, tokens.border_subtle));
 
-        egui::TopBottomPanel::bottom("persistent_bottom_dock")
-            .exact_height(44.0 + log_height)
-            .frame(
-                egui::Frame::NONE
-                    .fill(tokens.bg_surface)
-                    .inner_margin(Margin::symmetric(14, 6))
-                    .stroke(Stroke::new(1.0_f32, tokens.border_subtle)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if let Some(ref task) = self.running_task {
-                        ui.spinner();
-                        ui.label(
-                            RichText::new(format!("{} ({})", tr.status_running, task.label))
-                                .color(tokens.warning_fg)
-                                .strong(),
-                        );
-                    } else {
-                        let (dot_color, text) = match self.last_outcome {
-                            LastOutcome::Idle => (tokens.success_fg, tr.status_ready),
-                            LastOutcome::Success => (tokens.success_fg, tr.status_ok),
-                            LastOutcome::Failed => (tokens.error_fg, tr.status_failed),
-                        };
-                        ui.label(RichText::new("●").color(dot_color).size(14.0));
-                        ui.label(RichText::new(text).color(tokens.text_strong).strong());
-                    }
+        let panel = if !self.prefs.dock_log_open {
+            egui::TopBottomPanel::bottom("persistent_bottom_dock")
+                .exact_height(44.0)
+                .resizable(false)
+                .frame(frame)
+        } else if self.dock_log_maximized {
+            let max_h = (ctx.available_rect().height() - 44.0).max(240.0);
+            egui::TopBottomPanel::bottom("persistent_bottom_dock")
+                .exact_height(max_h)
+                .resizable(false)
+                .frame(frame)
+        } else {
+            egui::TopBottomPanel::bottom("persistent_bottom_dock")
+                .default_height(200.0)
+                .height_range(120.0..=600.0)
+                .resizable(true)
+                .frame(frame)
+        };
 
-                    ui.separator();
-                    let log_btn_label = format!(
-                        "{} ({}/{})",
-                        tr.toggle_logs_btn,
-                        self.logs.len(),
-                        MAX_LOG_LINES
+        panel.show(ctx, |ui| {
+            let header_resp = ui.horizontal(|ui| {
+                if let Some(ref task) = self.running_task {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new(format!("{} ({})", tr.status_running, task.label))
+                            .color(tokens.warning_fg)
+                            .strong(),
                     );
-                    if ui
-                        .selectable_label(self.prefs.dock_log_open, log_btn_label)
-                        .clicked()
-                    {
-                        self.prefs.dock_log_open = !self.prefs.dock_log_open;
-                        let _ = save_preferences(&self.prefs);
-                    }
+                } else {
+                    let (dot_color, text) = match self.last_outcome {
+                        LastOutcome::Idle => (tokens.success_fg, tr.status_ready),
+                        LastOutcome::Success => (tokens.success_fg, tr.status_ok),
+                        LastOutcome::Failed => (tokens.error_fg, tr.status_failed),
+                    };
+                    ui.label(RichText::new("●").color(dot_color).size(14.0));
+                    ui.label(RichText::new(text).color(tokens.text_strong).strong());
+                }
 
-                    if ui.button(tr.clear_logs_btn).clicked() {
-                        self.logs.clear();
+                ui.separator();
+                let log_btn_label = format!(
+                    "{} ({}/{})",
+                    tr.toggle_logs_btn,
+                    self.logs.len(),
+                    MAX_LOG_LINES
+                );
+                if ui
+                    .selectable_label(self.prefs.dock_log_open, log_btn_label)
+                    .clicked()
+                {
+                    self.prefs.dock_log_open = !self.prefs.dock_log_open;
+                    if !self.prefs.dock_log_open {
+                        self.dock_log_maximized = false;
                     }
+                    let _ = save_preferences(&self.prefs);
+                }
 
-                    if self.clean_canvas && ui.button(tr.exit_clean_canvas).clicked() {
-                        self.clean_canvas = false;
+                if self.prefs.dock_log_open {
+                    let max_label = if self.dock_log_maximized {
+                        tr.restore_logs_btn
+                    } else {
+                        tr.maximize_logs_btn
+                    };
+                    if ui.button(max_label).clicked() {
+                        self.dock_log_maximized = !self.dock_log_maximized;
                     }
+                }
 
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if self.running_task.is_some() {
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new(tr.cancel_btn).color(Color32::WHITE).strong(),
-                                    )
-                                    .fill(tokens.danger_fill),
-                                )
-                                .clicked()
-                            {
-                                if let Some(ref task) = self.running_task {
-                                    task.cancel();
-                                }
-                            }
-                        } else if ui
+                if ui.button(tr.clear_logs_btn).clicked() {
+                    self.logs.clear();
+                }
+
+                if let Some(log_path) = self.logs.log_file_path().cloned() {
+                    if ui.button(tr.open_log_btn).clicked() {
+                        let _ = std::process::Command::new("xdg-open")
+                            .arg(&log_path)
+                            .spawn();
+                    }
+                }
+
+                if self.clean_canvas && ui.button(tr.exit_clean_canvas).clicked() {
+                    self.clean_canvas = false;
+                }
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.running_task.is_some() {
+                        if ui
                             .add(
                                 egui::Button::new(
-                                    RichText::new(tr.build_now_btn)
-                                        .color(tokens.cta_text)
-                                        .strong(),
+                                    RichText::new(tr.cancel_btn).color(Color32::WHITE).strong(),
                                 )
-                                .fill(tokens.cta_fill),
+                                .fill(tokens.danger_fill),
                             )
                             .clicked()
                         {
-                            self.start_build(ctx);
+                            if let Some(ref task) = self.running_task {
+                                task.cancel();
+                            }
                         }
-                    });
+                    } else if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(tr.build_now_btn)
+                                    .color(tokens.cta_text)
+                                    .strong(),
+                            )
+                            .fill(tokens.cta_fill),
+                        )
+                        .clicked()
+                    {
+                        self.start_build(ctx);
+                    }
                 });
-
-                if self.prefs.dock_log_open {
-                    ui.add_space(4.0);
-                    egui::Frame::NONE
-                        .fill(tokens.bg_subtle)
-                        .corner_radius(CornerRadius::same(6))
-                        .inner_margin(Margin::symmetric(10, 6))
-                        .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
-                        .show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            egui::ScrollArea::vertical()
-                                .max_height(114.0)
-                                .stick_to_bottom(true)
-                                .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    for line in self.logs.iter() {
-                                        let col = if line.contains("ERROR") || line.contains("FAIL")
-                                        {
-                                            tokens.error_fg
-                                        } else if line.contains("OK") || line.contains("PASS") {
-                                            tokens.success_fg
-                                        } else if line.starts_with('$') {
-                                            tokens.accent_fg
-                                        } else {
-                                            tokens.text_secondary
-                                        };
-                                        ui.label(
-                                            RichText::new(line).monospace().size(12.0).color(col),
-                                        );
-                                    }
-                                });
-                        });
-                }
             });
+
+            if self.prefs.dock_log_open && header_resp.response.double_clicked() {
+                self.dock_log_maximized = !self.dock_log_maximized;
+            }
+
+            if self.prefs.dock_log_open {
+                ui.add_space(4.0);
+                egui::Frame::NONE
+                    .fill(tokens.bg_subtle)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.set_min_height(ui.available_height());
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .stick_to_bottom(true)
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                for line in self.logs.iter() {
+                                    let col = if line.contains("ERROR") || line.contains("FAIL") {
+                                        tokens.error_fg
+                                    } else if line.contains("OK") || line.contains("PASS") {
+                                        tokens.success_fg
+                                    } else if line.starts_with('$') {
+                                        tokens.accent_fg
+                                    } else {
+                                        tokens.text_secondary
+                                    };
+                                    ui.label(RichText::new(line).monospace().size(12.0).color(col));
+                                }
+                            });
+                    });
+            }
+        });
     }
 
     fn render_side_nav(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {

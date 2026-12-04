@@ -10,23 +10,58 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use sysinfo::Disks;
 
-pub const MAX_LOG_LINES: usize = 500;
+pub const MAX_LOG_LINES: usize = 2000;
 
-/// Bounded FIFO ring buffer guaranteeing O(1) push and maximum 500 lines (`ui-ux.md`).
+/// Bounded FIFO ring buffer guaranteeing O(1) push and maximum 2,000 lines in memory,
+/// while persisting every line in full to `~/.dev-forge/logs/`.
 #[derive(Debug, Default)]
 pub struct BoundedLog {
     lines: VecDeque<String>,
+    log_file_path: Option<PathBuf>,
+    log_file: Option<std::fs::File>,
 }
 
 impl BoundedLog {
     pub fn new() -> Self {
+        let (log_file_path, log_file) = Self::init_log_file();
         Self {
             lines: VecDeque::with_capacity(MAX_LOG_LINES),
+            log_file_path,
+            log_file,
         }
     }
 
+    fn init_log_file() -> (Option<PathBuf>, Option<std::fs::File>) {
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return (None, None);
+        };
+        let logs_dir = home.join(".dev-forge").join("logs");
+        if std::fs::create_dir_all(&logs_dir).is_err() {
+            return (None, None);
+        }
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let path = logs_dir.join(format!("gui-{ts}.log"));
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .ok();
+        (Some(path), file)
+    }
+
+    pub fn log_file_path(&self) -> Option<&PathBuf> {
+        self.log_file_path.as_ref()
+    }
+
     pub fn push(&mut self, raw: impl Into<String>) {
+        use std::io::Write;
         let clean = strip_ansi(&raw.into());
+        if let Some(ref mut file) = self.log_file {
+            let _ = writeln!(file, "{clean}");
+        }
         if self.lines.len() >= MAX_LOG_LINES {
             self.lines.pop_front();
         }
@@ -831,7 +866,7 @@ mod tests {
     #[test]
     fn test_bounded_log_fifo_cap() {
         let mut log = BoundedLog::new();
-        for i in 0..650 {
+        for i in 0..(MAX_LOG_LINES + 150) {
             log.push(format!("\x1b[1;36m[line {i}]\x1b[0m message"));
         }
         assert_eq!(log.len(), MAX_LOG_LINES);

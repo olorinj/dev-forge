@@ -51,7 +51,7 @@ A partir de la versión **1.0.0**, `dev-forge` incorpora una interfaz gráfica n
 - **Barras contextuales adaptativas (Tier 1 y Tier 2)**: acceso en 1 clic a proyecto activo, destino, componente, empaquetado y control de VMs/boxes, con modo lienzo limpio (`F11`) y ayuda contextual (`❔` / `F1`).
 - **Multiidioma automático (i18n)**: detecta el idioma del sistema operativo y ofrece soporte nativo en **español (`es`)**, **inglés (`en`)**, **chino simplificado (`zh`)**, **alemán (`de`)** y **francés (`fr`)**, persistiendo preferencias en `~/.dev-forge/config.toml`.
 - **Tema oscuro y claro de alto contraste** (contrato visual en [`DESIGN.md`](DESIGN.md)) e icono minimalista de forja integrado en la barra superior, ayuda contextual y ejecutables `.exe` de Windows.
-- **Dock inferior persistente**: estado en tiempo real, botón directo de compilación (`F5`) / cancelación y consola integrada acotada a 500 líneas (FIFO).
+- **Dock inferior persistente**: estado en tiempo real, botón directo de compilación (`F5`) / cancelación y consola integrada redimensionable y maximizable (buffer FIFO de 2.000 líneas en memoria + log completo en `~/.dev-forge/logs/` con botón **Abrir log**).
 
 ---
 

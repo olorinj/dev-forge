@@ -138,6 +138,31 @@ if ($PROFILE) {
     }
 }
 
+# 5c. Crear acceso directo en el Menú Inicio y en el Escritorio para la GUI
+$TargetGuiExe = Join-Path $InstallDir "dev-forge-gui.exe"
+if (Test-Path $TargetGuiExe) {
+    try {
+        $WshShell = New-Object -ComObject WScript.Shell
+        $StartMenuDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+        $DesktopDir = [Environment]::GetFolderPath("Desktop")
+
+        foreach ($Dir in @($StartMenuDir, $DesktopDir)) {
+            if ($Dir -and (Test-Path $Dir)) {
+                $ShortcutPath = Join-Path $Dir "DevForge.lnk"
+                $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
+                $Shortcut.TargetPath = $TargetGuiExe
+                $Shortcut.WorkingDirectory = $InstallDir
+                $Shortcut.Description = "DevForge - Orquestador de compilación multiplataforma"
+                $Shortcut.IconLocation = "$TargetGuiExe,0"
+                $Shortcut.Save()
+            }
+        }
+        Log-Ok "Accesos directos creados en Menú Inicio y Escritorio (DevForge.lnk)"
+    } catch {
+        Log-Warn "No se pudieron crear los accesos directos de escritorio/menú: $_"
+    }
+}
+
 # 6. Comprobación de prerrequisitos de virtualización en el host (VirtualBox y Vagrant)
 $VBoxOk = [bool](Get-Command VBoxManage -ErrorAction SilentlyContinue) -or (Test-Path "C:\Program Files\Oracle\VirtualBox\VBoxManage.exe")
 $VagrantOk = [bool](Get-Command vagrant -ErrorAction SilentlyContinue)

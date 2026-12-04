@@ -242,15 +242,15 @@ Name: "{group}\$baseName"; Filename: "{app}\$($exe.Name)"$iconParam
 Name: "{autodesktop}\$baseName"; Filename: "{app}\$($exe.Name)"$iconParam
 "@
         Set-Content -Path $issPath -Value $issContent -Encoding UTF8
-        Write-Host "  -> Compilando Inno Setup: $baseName-setup.exe..." -ForegroundColor Yellow
+        Write-Host "  -> Compilando Inno Setup: $baseName-$cleanVersion-windows-amd64-setup.exe..." -ForegroundColor Yellow
         & $iscc /Q "$issPath"
         $standardSetup = Join-Path $DistDir "$baseName-setup.exe"
+        $canonicalSetup = Join-Path $DistDir "$baseName-$cleanVersion-windows-amd64-setup.exe"
         if (Test-Path $standardSetup) {
-            # Duplicar con nombre versionado semántico limpio para releases
-            Copy-Item -Path $standardSetup -Destination (Join-Path $DistDir "$baseName-$cleanVersion-setup.exe") -Force -ErrorAction SilentlyContinue
-            Write-Host "  [OK] Inno Setup: $baseName-setup.exe ($baseName-$cleanVersion-setup.exe) generado exitosamente." -ForegroundColor Green
+            Move-Item -Path $standardSetup -Destination $canonicalSetup -Force
+            Write-Host "  [OK] Inno Setup: $baseName-$cleanVersion-windows-amd64-setup.exe generado exitosamente." -ForegroundColor Green
         } else {
-            Write-Warning "  [FALLO] No se pudo generar $baseName-setup.exe"
+            Write-Warning "  [FALLO] No se pudo generar $baseName-$cleanVersion-windows-amd64-setup.exe"
         }
     } else {
         Write-Warning "  [AVISO] InnoSetup (ISCC.exe) no disponible."
@@ -311,18 +311,18 @@ Name: "{autodesktop}\$baseName"; Filename: "{app}\$($exe.Name)"$iconParam
 </Wix>
 "@
         Set-Content -Path $wxsPath -Value $wxsContent -Encoding UTF8
-        Write-Host "  -> Compilando WiX MSI: $baseName.msi (Version: $WixVersion)..." -ForegroundColor Yellow
+        Write-Host "  -> Compilando WiX MSI: $baseName-$cleanVersion-windows-amd64.msi (Version: $WixVersion)..." -ForegroundColor Yellow
         & $candle -nologo -out "$wixObj" "$wxsPath" 2>&1 | Out-Null
         & $light -nologo -sval -spdb -out "$msiPath" "$wixObj" 2>&1 | Out-Null
         if (Test-Path (Join-Path $DistDir "$baseName.wixpdb")) {
             Remove-Item -Path (Join-Path $DistDir "$baseName.wixpdb") -Force -ErrorAction SilentlyContinue
         }
+        $canonicalMsi = Join-Path $DistDir "$baseName-$cleanVersion-windows-amd64.msi"
         if (Test-Path $msiPath) {
-            # Duplicar con nombre versionado semántico limpio para releases
-            Copy-Item -Path $msiPath -Destination (Join-Path $DistDir "$baseName-$cleanVersion.msi") -Force -ErrorAction SilentlyContinue
-            Write-Host "  [OK] WiX MSI: $baseName.msi ($baseName-$cleanVersion.msi) generado exitosamente." -ForegroundColor Green
+            Move-Item -Path $msiPath -Destination $canonicalMsi -Force
+            Write-Host "  [OK] WiX MSI: $baseName-$cleanVersion-windows-amd64.msi generado exitosamente." -ForegroundColor Green
         } else {
-            Write-Warning "  [FALLO] No se pudo generar $baseName.msi"
+            Write-Warning "  [FALLO] No se pudo generar $baseName-$cleanVersion-windows-amd64.msi"
         }
     } else {
         Write-Warning "  [AVISO] WiX Toolset (candle/light) no disponible."
