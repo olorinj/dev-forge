@@ -201,7 +201,7 @@ foreach ($exe in $targetExes) {
     $rawBaseName = $exe.BaseName
     $cleanAppName = $rawBaseName -replace '-(gui|cli)(-[\d\w\.\-]+)?-windows\.x86_64$', ''
     $isGui = ($exe.Name -match "(?i)gui")
-    $baseName = if ($isGui) { "$cleanAppName-gui" } else { $cleanAppName }
+    $baseName = $cleanAppName
     $cleanVersion = $AppVersion
     $exeFullName = $exe.FullName
     Write-Host "[dev-forge : packager] Empaquetando `"$baseName`" ($cleanVersion)..." -ForegroundColor Cyan
