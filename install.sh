@@ -99,11 +99,18 @@ else
     esac
 
     LATEST_RELEASE_URL="https://github.com/${REPO}/releases/latest/download/dev-forge-${ASSET_PLATFORM}.tar.gz"
+    LATEST_GUI_URL="https://github.com/${REPO}/releases/latest/download/dev-forge-gui-${ASSET_PLATFORM}.tar.gz"
     if curl -sSfL "$LATEST_RELEASE_URL" -o "${TMP_DIR}/dev-forge.tar.gz" 2>/dev/null; then
         tar -xzf "${TMP_DIR}/dev-forge.tar.gz" -C "$TMP_DIR"
         [ -f "${TMP_DIR}/dev-forge" ] && mv -f "${TMP_DIR}/dev-forge" "$TARGET_SHIM"
         [ -f "${TMP_DIR}/dev-forge-cli" ] && mv -f "${TMP_DIR}/dev-forge-cli" "$TARGET_CLI"
-        [ -f "${TMP_DIR}/dev-forge-gui" ] && mv -f "${TMP_DIR}/dev-forge-gui" "$TARGET_GUI"
+        if curl -sSfL "$LATEST_GUI_URL" -o "${TMP_DIR}/dev-forge-gui.tar.gz" 2>/dev/null; then
+            tar -xzf "${TMP_DIR}/dev-forge-gui.tar.gz" -C "$TMP_DIR"
+            [ -f "${TMP_DIR}/dev-forge-gui" ] && mv -f "${TMP_DIR}/dev-forge-gui" "$TARGET_GUI"
+        fi
+        ICON_URL="https://raw.githubusercontent.com/${REPO}/main/crates/forge-gui/assets/icon.png"
+        mkdir -p "${HOME}/.local/share/icons/hicolor/256x256/apps"
+        curl -sSfL "$ICON_URL" -o "${HOME}/.local/share/icons/hicolor/256x256/apps/dev-forge.png" 2>/dev/null || true
     else
         log_warn "No se pudo descargar release precompilado directo (¿aún no publicado?)."
         if command -v cargo >/dev/null 2>&1; then
