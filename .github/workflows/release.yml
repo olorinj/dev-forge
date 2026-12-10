@@ -21,19 +21,19 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact_names: "dev-forge dev-forge-cli"
-            asset_name: dev-forge-x86_64-unknown-linux-gnu.tar.gz
+            asset_name: dev-forge-linux-x86_64.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact_names: "dev-forge.exe dev-forge-cli.exe"
-            asset_name: dev-forge-x86_64-pc-windows-msvc.zip
+            asset_name: dev-forge-windows-x86_64.exe
           - os: macos-13
             target: x86_64-apple-darwin
             artifact_names: "dev-forge dev-forge-cli"
-            asset_name: dev-forge-x86_64-apple-darwin.tar.gz
+            asset_name: dev-forge-macos-x86_64.tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact_names: "dev-forge dev-forge-cli"
-            asset_name: dev-forge-aarch64-apple-darwin.tar.gz
+            asset_name: dev-forge-macos-arm64.tar.gz
 
     steps:
       - name: Checkout repository
@@ -55,14 +55,16 @@ jobs:
           cd ../../..
           shasum -a 256 ${{ matrix.asset_name }} > ${{ matrix.asset_name }}.sha256
 
-      - name: Package Windows archive
+      - name: Package Windows executables
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $files = @("target/${{ matrix.target }}/release/dev-forge.exe", "target/${{ matrix.target }}/release/dev-forge-cli.exe")
-          Compress-Archive -Path $files -DestinationPath ${{ matrix.asset_name }}
-          $hash = (Get-FileHash -Path ${{ matrix.asset_name }} -Algorithm SHA256).Hash.ToLower()
-          "$hash  ${{ matrix.asset_name }}" | Out-File -FilePath "${{ matrix.asset_name }}.sha256" -Encoding ascii
+          Copy-Item -Path "target/${{ matrix.target }}/release/dev-forge.exe" -Destination "dev-forge-windows-x86_64.exe" -Force
+          Copy-Item -Path "target/${{ matrix.target }}/release/dev-forge-cli.exe" -Destination "dev-forge-cli-windows-x86_64.exe" -Force
+          foreach ($f in @("dev-forge-windows-x86_64.exe", "dev-forge-cli-windows-x86_64.exe")) {
+            $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+            "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii
+          }
 
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v2
@@ -71,6 +73,8 @@ jobs:
           files: |
             ${{ matrix.asset_name }}
             ${{ matrix.asset_name }}.sha256
+            dev-forge-cli-windows-x86_64.exe
+            dev-forge-cli-windows-x86_64.exe.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -86,19 +90,19 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact_name: dev-forge-gui
-            asset_name: dev-forge-gui-x86_64-unknown-linux-gnu.tar.gz
+            asset_name: dev-forge-gui-linux-x86_64.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact_name: dev-forge-gui.exe
-            asset_name: dev-forge-gui-x86_64-pc-windows-msvc.zip
+            asset_name: dev-forge-gui-windows-x86_64.exe
           - os: macos-13
             target: x86_64-apple-darwin
             artifact_name: dev-forge-gui
-            asset_name: dev-forge-gui-x86_64-apple-darwin.tar.gz
+            asset_name: dev-forge-gui-macos-x86_64.tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact_name: dev-forge-gui
-            asset_name: dev-forge-gui-aarch64-apple-darwin.tar.gz
+            asset_name: dev-forge-gui-macos-arm64.tar.gz
 
     steps:
       - name: Checkout repository
@@ -120,12 +124,12 @@ jobs:
           cd ../../..
           shasum -a 256 ${{ matrix.asset_name }} > ${{ matrix.asset_name }}.sha256
 
-      - name: Package Windows GUI archive
+      - name: Package Windows GUI executable
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path target/${{ matrix.target }}/release/${{ matrix.artifact_name }} -DestinationPath ${{ matrix.asset_name }}
-          $hash = (Get-FileHash -Path ${{ matrix.asset_name }} -Algorithm SHA256).Hash.ToLower()
+          Copy-Item -Path "target/${{ matrix.target }}/release/${{ matrix.artifact_name }}" -Destination "${{ matrix.asset_name }}" -Force
+          $hash = (Get-FileHash -Path "${{ matrix.asset_name }}" -Algorithm SHA256).Hash.ToLower()
           "$hash  ${{ matrix.asset_name }}" | Out-File -FilePath "${{ matrix.asset_name }}.sha256" -Encoding ascii
 
       - name: Upload Release Assets

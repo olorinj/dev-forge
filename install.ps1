@@ -62,26 +62,16 @@ if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "Cargo.toml")) -and (Test-P
 } else {
     $Repo = if ($env:FORGE_REPO) { $env:FORGE_REPO } else { "olorinj/dev-forge" }
     Log-Info "Descargando binarios nativos precompilados desde $Repo..."
-    $TempZip = Join-Path $env:TEMP "dev-forge-windows.zip"
-    $TempExtract = Join-Path $env:TEMP "dev-forge-extract"
-
-    $DownloadUrl = "https://github.com/$Repo/releases/latest/download/dev-forge-x86_64-pc-windows-msvc.zip"
+    $BaseUrl = "https://github.com/$Repo/releases/latest/download"
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $DownloadUrl -OutFile $TempZip -UseBasicParsing
-        if (Test-Path $TempExtract) { Remove-Item -Recurse -Force $TempExtract }
-        Expand-Archive -Path $TempZip -DestinationPath $TempExtract -Force
-        
-        $ExtractedShim = Join-Path $TempExtract "dev-forge.exe"
-        $ExtractedCli = Join-Path $TempExtract "dev-forge-cli.exe"
-        $ExtractedGui = Join-Path $TempExtract "dev-forge-gui.exe"
-
-        if (Test-Path $ExtractedShim) { Copy-Item -Path $ExtractedShim -Destination $TargetShimExe -Force }
-        if (Test-Path $ExtractedCli) { Copy-Item -Path $ExtractedCli -Destination $TargetCliExe -Force }
-        if (Test-Path $ExtractedGui) { Copy-Item -Path $ExtractedGui -Destination $TargetGuiExe -Force }
-
-        Remove-Item -Force $TempZip -ErrorAction SilentlyContinue
-        Remove-Item -Recurse -Force $TempExtract -ErrorAction SilentlyContinue
+        Invoke-WebRequest -Uri "$BaseUrl/dev-forge-windows-x86_64.exe" -OutFile $TargetShimExe -UseBasicParsing
+        Invoke-WebRequest -Uri "$BaseUrl/dev-forge-cli-windows-x86_64.exe" -OutFile $TargetCliExe -UseBasicParsing
+        try {
+            Invoke-WebRequest -Uri "$BaseUrl/dev-forge-gui-windows-x86_64.exe" -OutFile $TargetGuiExe -UseBasicParsing
+        } catch {
+            Log-Warn "No se pudo descargar dev-forge-gui-windows-x86_64.exe (opcional)."
+        }
     } catch {
         Log-Warn "No se pudo descargar release precompilado directo (¿aún no publicado?)."
         if (Get-Command cargo -ErrorAction SilentlyContinue) {

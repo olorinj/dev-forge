@@ -91,7 +91,14 @@ else
     TMP_DIR="$(mktemp -d)"
     trap 'rm -rf "$TMP_DIR"' EXIT
 
-    LATEST_RELEASE_URL="https://github.com/${REPO}/releases/latest/download/dev-forge-${TARGET_TRIPLE}.tar.gz"
+    case "$TARGET_TRIPLE" in
+        x86_64-unknown-linux-gnu) ASSET_PLATFORM="linux-x86_64" ;;
+        x86_64-apple-darwin)      ASSET_PLATFORM="macos-x86_64" ;;
+        aarch64-apple-darwin)     ASSET_PLATFORM="macos-arm64" ;;
+        *)                        ASSET_PLATFORM="$TARGET_TRIPLE" ;;
+    esac
+
+    LATEST_RELEASE_URL="https://github.com/${REPO}/releases/latest/download/dev-forge-${ASSET_PLATFORM}.tar.gz"
     if curl -sSfL "$LATEST_RELEASE_URL" -o "${TMP_DIR}/dev-forge.tar.gz" 2>/dev/null; then
         tar -xzf "${TMP_DIR}/dev-forge.tar.gz" -C "$TMP_DIR"
         [ -f "${TMP_DIR}/dev-forge" ] && mv -f "${TMP_DIR}/dev-forge" "$TARGET_SHIM"
