@@ -20,3 +20,17 @@ sysinfo = "0.33"
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
+
+[package.metadata.deb]
+assets = [
+    ["target/release/dev-forge-gui", "usr/bin/", "755"],
+    ["assets/dev-forge-gui.desktop", "usr/share/applications/", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/dev-forge.png", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/dev-forge-gui", dest = "/usr/bin/dev-forge-gui", mode = "755" },
+    { source = "assets/dev-forge-gui.desktop", dest = "/usr/share/applications/dev-forge-gui.desktop", mode = "644" },
+    { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/dev-forge.png", mode = "644" },
+]

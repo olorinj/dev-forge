@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=DevForge
+Comment=Multi-platform cross-compilation orchestrator
+Exec=dev-forge-gui
+Icon=dev-forge
+Type=Application
+Categories=Development;
+Terminal=false
