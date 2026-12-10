@@ -30,7 +30,7 @@ jobs:
             target: x86_64-apple-darwin
             artifact_names: "dev-forge dev-forge-cli"
             asset_name: dev-forge-x86_64-apple-darwin.tar.gz
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             artifact_names: "dev-forge dev-forge-cli"
             asset_name: dev-forge-aarch64-apple-darwin.tar.gz
@@ -95,7 +95,7 @@ jobs:
             target: x86_64-apple-darwin
             artifact_name: dev-forge-gui
             asset_name: dev-forge-gui-x86_64-apple-darwin.tar.gz
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             artifact_name: dev-forge-gui
             asset_name: dev-forge-gui-aarch64-apple-darwin.tar.gz
