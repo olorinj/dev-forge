@@ -37,7 +37,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -106,7 +106,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -124,13 +124,18 @@ jobs:
           cd ../../..
           shasum -a 256 ${{ matrix.asset_name }} > ${{ matrix.asset_name }}.sha256
 
-      - name: Package Windows GUI executable
+      - name: Package Windows GUI executable & MSI
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           Copy-Item -Path "target/${{ matrix.target }}/release/${{ matrix.artifact_name }}" -Destination "${{ matrix.asset_name }}" -Force
-          $hash = (Get-FileHash -Path "${{ matrix.asset_name }}" -Algorithm SHA256).Hash.ToLower()
-          "$hash  ${{ matrix.asset_name }}" | Out-File -FilePath "${{ matrix.asset_name }}.sha256" -Encoding ascii
+          cargo install cargo-wix
+          cargo wix init --force -p crates/forge-gui
+          cargo wix -p dev-forge-gui --no-build -o dev-forge-gui-windows-x86_64.msi
+          foreach ($f in @("${{ matrix.asset_name }}", "dev-forge-gui-windows-x86_64.msi")) {
+            $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+            "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii
+          }
 
       - name: Package Linux DEB, RPM & AppImage
         if: runner.os == 'Linux'
@@ -173,7 +178,11 @@ jobs:
           files: |
             ${{ matrix.asset_name }}
             ${{ matrix.asset_name }}.sha256
+            dev-forge-gui-windows-x86_64.msi
+            dev-forge-gui-windows-x86_64.msi.sha256
             dev-forge-gui-linux-x86_64.deb
+            dev-forge-gui-windows-x86_64.msi
+            dev-forge-gui-windows-x86_64.msi.sha256
             dev-forge-gui-linux-x86_64.deb.sha256
             dev-forge-gui-linux-x86_64.rpm
             dev-forge-gui-linux-x86_64.rpm.sha256
