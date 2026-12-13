@@ -3,10 +3,10 @@
 
 use crate::i18n::Language;
 use crate::state::{
-    is_safe_path_arg, load_preferences, load_recent_projects, open_in_file_manager,
+    build_ide_args, is_safe_path_arg, load_preferences, load_recent_projects, open_in_file_manager,
     probe_environment_snapshot, reset_preferences, resolve_active_language, save_preferences,
     save_recent_project, scan_box_archives, BoundedLog, DetectedProject, EnvironmentSnapshot,
-    GuiPreferences, LocalBoxArchive, RunningTask, TaskEvent, VmState, MAX_LOG_LINES,
+    GuiPreferences, LocalBoxArchive, RunningTask, TaskEvent, VmState, IDE_PROFILES, MAX_LOG_LINES,
 };
 use crate::theme::{apply_theme, configure_fonts, ThemeTokens};
 use eframe::egui::{
@@ -223,7 +223,12 @@ impl ForgeGuiApp {
         self.prefs.dock_log_open = true;
         self.logs
             .push(format!("$ dev-forge-cli {}", args.join(" ")));
-        match RunningTask::spawn(label.to_string(), args, ctx.clone()) {
+        match RunningTask::spawn(
+            label.to_string(),
+            args,
+            self.active_lang.code(),
+            ctx.clone(),
+        ) {
             Ok(task) => {
                 self.running_task = Some(task);
                 self.last_outcome = LastOutcome::Idle;
@@ -635,12 +640,13 @@ impl ForgeGuiApp {
                             .add_enabled(!busy, egui::Button::new(tr.vm_ide_btn))
                             .clicked()
                         {
-                            let proj = self.project.path.to_string_lossy().to_string();
-                            self.start_cli_task(
-                                "ide",
-                                vec!["ide".into(), "--machine".into(), vm, "-p".into(), proj],
-                                ctx,
+                            let args = build_ide_args(
+                                &vm,
+                                &self.prefs.ide_profile,
+                                &self.project.path,
+                                self.prefs.ide_no_launch,
                             );
+                            self.start_cli_task("ide", args, ctx);
                         }
                         if ui.button(tr.refresh_btn).clicked() {
                             self.trigger_env_refresh(ctx.clone());
@@ -1135,6 +1141,124 @@ impl ForgeGuiApp {
             });
             ui.add_space(10.0);
         }
+
+        // Dedicated Remote IDE (VS Code Remote-SSH) card
+        card_frame(tokens).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(
+                RichText::new(tr.ide_card_title)
+                    .strong()
+                    .size(15.5)
+                    .color(tokens.text_strong),
+            );
+            ui.label(
+                RichText::new(tr.ide_card_desc)
+                    .size(13.0)
+                    .color(tokens.text_secondary),
+            );
+            ui.add_space(8.0);
+
+            let mut prefs_changed = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tr.ide_machine_label).color(tokens.text_secondary));
+                egui::ComboBox::from_id_salt("ide_machine_combo")
+                    .selected_text(&self.selected_vm)
+                    .show_ui(ui, |ui| {
+                        for vm in ["forge-linux", "forge-windows", "forge-runner"] {
+                            ui.selectable_value(&mut self.selected_vm, vm.to_string(), vm);
+                        }
+                    });
+
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr.ide_profile_label).color(tokens.text_secondary));
+                egui::ComboBox::from_id_salt("ide_profile_combo")
+                    .selected_text(&self.prefs.ide_profile)
+                    .show_ui(ui, |ui| {
+                        for prof in IDE_PROFILES {
+                            if ui
+                                .selectable_value(
+                                    &mut self.prefs.ide_profile,
+                                    prof.to_string(),
+                                    prof,
+                                )
+                                .changed()
+                            {
+                                prefs_changed = true;
+                            }
+                        }
+                    });
+
+                ui.add_space(8.0);
+                if ui
+                    .checkbox(&mut self.prefs.ide_no_launch, tr.ide_no_launch_label)
+                    .changed()
+                {
+                    prefs_changed = true;
+                }
+            });
+
+            if prefs_changed {
+                let _ = save_preferences(&self.prefs);
+            }
+
+            ui.add_space(6.0);
+            let preview_args = build_ide_args(
+                &self.selected_vm,
+                &self.prefs.ide_profile,
+                &self.project.path,
+                self.prefs.ide_no_launch,
+            );
+            let cmd_preview = format!("dev-forge-cli {}", preview_args.join(" "));
+
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(
+                            RichText::new(tr.vm_ide_btn).strong().color(tokens.cta_text),
+                        )
+                        .fill(tokens.cta_fill),
+                    )
+                    .clicked()
+                {
+                    self.start_cli_task("ide", preview_args.clone(), ctx);
+                }
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(tr.ide_cmd_preview_label)
+                        .size(12.5)
+                        .color(tokens.text_muted),
+                );
+                ui.label(
+                    RichText::new(&cmd_preview)
+                        .monospace()
+                        .size(12.0)
+                        .color(tokens.text_strong),
+                );
+            });
+
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(tr.ide_quick_help)
+                    .size(12.5)
+                    .color(tokens.text_secondary),
+            );
+            ui.add_space(4.0);
+            egui::CollapsingHeader::new(
+                RichText::new(tr.ide_detailed_guide_toggle)
+                    .size(12.5)
+                    .color(tokens.accent_fg),
+            )
+            .id_salt("ide_detailed_guide_header")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(tr.ide_detailed_guide_body)
+                        .size(12.5)
+                        .color(tokens.text_secondary),
+                );
+            });
+        });
     }
 
     fn render_boxes_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tokens: ThemeTokens) {

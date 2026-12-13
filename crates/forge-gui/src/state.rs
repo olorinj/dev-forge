@@ -102,6 +102,33 @@ pub fn strip_ansi(input: &str) -> String {
     out
 }
 
+fn default_ide_profile() -> String {
+    "full".to_string()
+}
+
+pub const IDE_PROFILES: [&str; 5] = ["full", "rust", "python", "cpp", "web"];
+
+/// Builds the exact argument list accepted by `dev-forge-cli ide`.
+pub fn build_ide_args(
+    vm: &str,
+    profile: &str,
+    project_path: &Path,
+    no_launch: bool,
+) -> Vec<String> {
+    let mut args = vec![
+        "ide".to_string(),
+        vm.to_string(),
+        "--profile".to_string(),
+        profile.to_string(),
+        "--project".to_string(),
+        project_path.to_string_lossy().to_string(),
+    ];
+    if no_launch {
+        args.push("--no-launch".to_string());
+    }
+    args
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct GuiPreferences {
     /// `None` = auto-detect OS language; `Some("es"|"en"|"zh"|"de"|"fr")` = explicit override.
@@ -116,6 +143,10 @@ pub struct GuiPreferences {
     pub box_out_dir: String,
     pub staging_dir: String,
     pub dock_log_open: bool,
+    #[serde(default = "default_ide_profile")]
+    pub ide_profile: String,
+    #[serde(default)]
+    pub ide_no_launch: bool,
 }
 
 impl Default for GuiPreferences {
@@ -132,6 +163,8 @@ impl Default for GuiPreferences {
             box_out_dir: detect_default_box_dir(),
             staging_dir: String::new(),
             dock_log_open: true,
+            ide_profile: default_ide_profile(),
+            ide_no_launch: false,
         }
     }
 }
@@ -765,14 +798,16 @@ impl RunningTask {
     pub fn spawn(
         label: String,
         args: Vec<String>,
+        lang_code: &str,
         ctx: eframe::egui::Context,
     ) -> Result<Self, String> {
         let cli_bin = find_cli_binary().ok_or_else(|| {
-            "No se encontró el binario 'dev-forge-cli' junto a la GUI ni en el PATH.".to_string()
+            "Could not find 'dev-forge-cli' binary next to the GUI or in PATH.".to_string()
         })?;
 
         let mut cmd = Command::new(&cli_bin);
         cmd.args(&args)
+            .env("DEV_FORGE_LANG", lang_code)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
@@ -917,5 +952,36 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_build_ide_args_with_and_without_no_launch() {
+        let proj = Path::new("/workspace/demo");
+        let args = build_ide_args("forge-linux", "rust", proj, false);
+        assert_eq!(
+            args,
+            vec![
+                "ide",
+                "forge-linux",
+                "--profile",
+                "rust",
+                "--project",
+                "/workspace/demo"
+            ]
+        );
+
+        let args_no_launch = build_ide_args("forge-linux", "full", proj, true);
+        assert_eq!(
+            args_no_launch,
+            vec![
+                "ide",
+                "forge-linux",
+                "--profile",
+                "full",
+                "--project",
+                "/workspace/demo",
+                "--no-launch"
+            ]
+        );
     }
 }
