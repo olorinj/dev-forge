@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.2] - 2026-12-13
+
+### Added
+- **Publicación automatizada de boxes en CLI y GUI (`dev-forge box publish`)**:
+  - `--box-dir` pasa a ser opcional y utiliza automáticamente `box_out_dir` definido en `~/.dev-forge/config.toml` (con fallback seguro a `~/.dev-forge/boxes` si el disco externo no está montado).
+  - Limpieza automática de particiones temporales `.box.part*` tras una subida exitosa a GitHub Releases (conservable opcionalmente con `--keep-parts`).
+  - Nuevo botón **Publicar en GitHub** en la pestaña **Boxes** de `dev-forge-gui` (traducido a `es`, `en`, `zh`, `de` y `fr`).
+- **Guía y soporte opcional de firma de código en Windows (SmartScreen)**:
+  - Nueva documentación [`docs/WINDOWS_SIGNING.md`](docs/WINDOWS_SIGNING.md) detallando SignPath.io (gratis para Open Source), Microsoft Trusted Signing y certificados OV/EV.
+  - Paso opcional de firma Authenticode (`azure/trusted-signing-action@v0.5`) en `.github/workflows/release.yml` para ejecutables `.exe` y `.msi` (inactivo por defecto hasta configurar secretos).
+- **Aviso legal reforzado de evaluación de Windows en `README.md`** con atribución a `gusztavvargadr/windows-server-2022-standard-core`.
+
+### Changed
+- **Perfil de desarrollo ligero (`[profile.dev]`)**: configurado `debug = "line-tables-only"` en `Cargo.toml` para reducir el tamaño del directorio `target/` (~40–50%) manteniendo trazas con números de línea.
+
 ## [3.0.1] - 2026-12-13
 
 ### Added
