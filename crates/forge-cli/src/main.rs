@@ -9,6 +9,7 @@ mod compact;
 mod config;
 mod doctor;
 mod hardware;
+mod i18n;
 mod ide;
 mod keyboard;
 mod menu;

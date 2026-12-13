@@ -62,7 +62,7 @@ pub fn print_banner() {
             .cyan()
             .bold()
     );
-    println!("       Forja de compilación offline multilenguaje\n");
+    println!("       {}\n", crate::i18n::tr().banner_subtitle);
 }
 
 pub fn log_info(msg: &str) {
@@ -70,13 +70,13 @@ pub fn log_info(msg: &str) {
 }
 
 pub fn log_ok(msg: &str) {
-    println!("{} {}", "[dev-forge : OK]".green(), msg);
+    println!("{} {}", crate::i18n::tr().tag_ok.green(), msg);
 }
 
 pub fn log_warn(msg: &str) {
-    println!("{} {}", "[dev-forge : AVISO]".yellow(), msg);
+    println!("{} {}", crate::i18n::tr().tag_warn.yellow(), msg);
 }
 
 pub fn log_err(msg: &str) {
-    eprintln!("{} {}", "[dev-forge : ERROR]".red(), msg);
+    eprintln!("{} {}", crate::i18n::tr().tag_err.red(), msg);
 }

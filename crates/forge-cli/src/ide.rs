@@ -9,60 +9,65 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn run_ide(args: &IdeArgs) -> Result<()> {
+    let tr = crate::i18n::tr();
     let machine = &args.machine;
     log_info(&format!(
-        "Iniciando sesión de desarrollo remoto en '{}' con perfil '{}'...",
+        "{} '{}' {} '{}'...",
+        tr.ide_starting,
         machine.cyan().bold(),
+        tr.ide_with_profile,
         args.profile.to_string().green().bold()
     ));
 
-    // 1. Asegurar que la VM está encendida
-    log_info(&format!("Verificando estado de '{}'...", machine));
+    // 1. Ensure VM is running
+    log_info(&format!("{} '{}'...", tr.ide_checking_vm, machine));
     let forge_dir = get_forge_dir();
     let up_success = run_vagrant_streaming(&["up", machine], &[])?;
     if !up_success {
-        anyhow::bail!("No se pudo iniciar la VM '{}'", machine);
+        anyhow::bail!("{} '{}'", tr.ide_vm_start_failed, machine);
     }
 
-    // 2. Extraer configuración SSH de Vagrant
-    log_info("Extrayendo configuración SSH de la máquina virtual...");
+    // 2. Extract SSH configuration from Vagrant
+    log_info(tr.ide_extracting_ssh);
     let ssh_out = Command::new("vagrant")
         .current_dir(&forge_dir)
         .args(["ssh-config", machine])
         .output()
-        .with_context(|| "Fallo al ejecutar 'vagrant ssh-config'")?;
+        .with_context(|| tr.ide_ssh_exec_failed)?;
 
     if !ssh_out.status.success() {
         let err_msg = String::from_utf8_lossy(&ssh_out.stderr);
-        anyhow::bail!("Fallo al obtener ssh-config: {}", err_msg);
+        anyhow::bail!("{}: {}", tr.ide_ssh_failed, err_msg);
     }
 
     let config_raw = String::from_utf8_lossy(&ssh_out.stdout);
     let (hostname, port, user, key_path) = parse_ssh_config(&config_raw)?;
 
-    // 3. Inyectar o actualizar bloque en ~/.ssh/config de forma idempotente
+    // 3. Inject or update block in ~/.ssh/config idempotently
     let host_alias = format!("dev-forge-{}", machine.replace("forge-", ""));
     update_ssh_config(&host_alias, &hostname, &port, &user, &key_path)?;
 
-    // 4. Si se especificó proyecto o directorio actual, inyectar perfil .vscode
+    // 4. Inject .vscode profile into workspace directory if present
     let workspace_path = args.project.clone().unwrap_or_else(|| PathBuf::from("."));
     if workspace_path.is_dir() {
         inject_vscode_profile(&workspace_path, args.profile)?;
     }
 
-    // 5. Lanzar VS Code Remote-SSH o informar
+    // 5. Launch VS Code Remote-SSH or print connection details
     let remote_uri = format!("vscode-remote://ssh-remote+{}/workspace", host_alias);
     if args.no_launch {
         log_ok(&format!(
-            "Configuración SSH registrada como '{}'. Listo para conectar.",
+            "{} ({})",
+            tr.ide_ready_to_connect,
             host_alias.bold()
         ));
-        log_info(&format!("URI remota: {}", remote_uri.cyan()));
+        log_info(&format!("{}: {}", tr.ide_remote_uri, remote_uri.cyan()));
         return Ok(());
     }
 
     log_info(&format!(
-        "Lanzando VS Code conectando a '{}' (/workspace)...",
+        "{} '{}' (/workspace)...",
+        tr.ide_launching_vscode,
         host_alias.cyan()
     ));
     match Command::new("code")
@@ -70,14 +75,14 @@ pub fn run_ide(args: &IdeArgs) -> Result<()> {
         .spawn()
     {
         Ok(_) => {
-            log_ok("Sesión de VS Code Remote lanzada exitosamente.");
+            log_ok(tr.ide_vscode_launched);
         }
         Err(_) => {
-            log_warn("El comando 'code' no se encuentra en el PATH del sistema host.");
-            log_info("Para conectar interactivamente desde VS Code:");
-            log_info("  1. Pulsa F1 o Ctrl+Shift+P y escribe 'Remote-SSH: Connect to Host...'");
-            log_info(&format!("  2. Selecciona '{}'", host_alias.bold()));
-            log_info("  3. Abre la carpeta '/workspace'");
+            log_warn(tr.ide_code_not_found);
+            log_info(tr.ide_manual_header);
+            log_info(tr.ide_manual_step1);
+            log_info(&format!("{} '{}'", tr.ide_manual_step2, host_alias.bold()));
+            log_info(tr.ide_manual_step3);
         }
     }
 
@@ -104,7 +109,7 @@ fn parse_ssh_config(raw: &str) -> Result<(String, String, String, String)> {
     }
 
     if key_path.is_empty() {
-        anyhow::bail!("No se pudo localizar IdentityFile en la salida de 'vagrant ssh-config'");
+        anyhow::bail!("{}", crate::i18n::tr().ide_no_identity_file);
     }
 
     Ok((hostname, port, user, key_path))
@@ -167,9 +172,12 @@ fn update_ssh_config(
         let _ = fs::set_permissions(&config_path, fs::Permissions::from_mode(0o600));
     }
 
+    let tr = crate::i18n::tr();
     log_ok(&format!(
-        "Host SSH '{}' registrado en {}",
+        "{} '{}' {} {}",
+        tr.ide_ssh_registered,
         alias.bold(),
+        tr.ide_ssh_registered_in,
         config_path.display()
     ));
 
