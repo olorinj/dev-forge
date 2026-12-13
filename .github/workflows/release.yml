@@ -55,12 +55,33 @@ jobs:
           cd ../../..
           shasum -a 256 ${{ matrix.asset_name }} > ${{ matrix.asset_name }}.sha256
 
-      - name: Package Windows executables
+      - name: Stage Windows executables
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           Copy-Item -Path "target/${{ matrix.target }}/release/dev-forge.exe" -Destination "dev-forge-windows-x86_64.exe" -Force
           Copy-Item -Path "target/${{ matrix.target }}/release/dev-forge-cli.exe" -Destination "dev-forge-cli-windows-x86_64.exe" -Force
+
+      - name: Sign Windows CLI executables (Microsoft Trusted Signing, optional)
+        if: runner.os == 'Windows' && secrets.TRUSTED_SIGNING_ENDPOINT != ''
+        uses: azure/trusted-signing-action@v0.5
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.TRUSTED_SIGNING_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}
+          files-folder-filter: dev-forge-windows-x86_64.exe,dev-forge-cli-windows-x86_64.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Generate Windows CLI checksums
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
           foreach ($f in @("dev-forge-windows-x86_64.exe", "dev-forge-cli-windows-x86_64.exe")) {
             $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
             "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii
@@ -132,6 +153,27 @@ jobs:
           cargo install cargo-wix
           cargo wix init --force -p crates/forge-gui
           cargo wix -p dev-forge-gui --no-build -o dev-forge-gui-windows-x86_64.msi
+
+      - name: Sign Windows GUI executable & MSI (Microsoft Trusted Signing, optional)
+        if: runner.os == 'Windows' && secrets.TRUSTED_SIGNING_ENDPOINT != ''
+        uses: azure/trusted-signing-action@v0.5
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.TRUSTED_SIGNING_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}
+          files-folder-filter: ${{ matrix.asset_name }},dev-forge-gui-windows-x86_64.msi
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Generate Windows GUI checksums
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
           foreach ($f in @("${{ matrix.asset_name }}", "dev-forge-gui-windows-x86_64.msi")) {
             $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
             "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii

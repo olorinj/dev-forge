@@ -20,7 +20,8 @@ Hoy sale del taller personal para abrirse al mundo. Si os aporta la misma libert
 
 > [!NOTE]
 > **Aviso sobre la licencia de Windows**:  
-> La máquina virtual `forge-windows` se despliega inicialmente utilizando una imagen oficial de evaluación para desarrollo (*Windows Server Standard Core Evaluation*). Esta versión es idónea para pruebas iniciales, verificación de compilaciones MSVC y experimentación local. Para un uso continuado o en entornos de producción, el usuario es responsable de aplicar su propia licencia válida de Microsoft dentro del entorno virtualizado.
+> **Aviso legal sobre `forge-windows` (Evaluación de Microsoft):**
+> La box `dev-forge-windows` deriva de la imagen comunitaria [`gusztavvargadr/windows-server-2022-standard-core`](https://app.vagrantup.com/gusztavvargadr/boxes/windows-server-2022-standard-core), basada en *Microsoft Windows Server 2022 Standard Core Evaluation* (periodo de evaluación de 180 días). Se ofrece **exclusivamente para desarrollo local, pruebas y verificación de compilaciones MSVC**, sin incluir ni otorgar licencia comercial de Microsoft. Microsoft, Windows y Windows Server son marcas registradas de Microsoft Corporation. El usuario es el único responsable de cumplir los términos de licencia de Microsoft y de aplicar su propia licencia válida o reconstruir la imagen localmente mediante `dev-forge box rebuild forge-windows`.
 
 ### Reconocimientos y linaje
 Un agradecimiento muy especial a los proyectos de la comunidad sobre cuya base se sustenta esta forja:
@@ -355,6 +356,7 @@ Para consultar detalles de implementación, diagramas de arquitectura interna o 
 - [Compilación y firmado de interfaces gráficas para macOS desde Linux](docs/macos-gui-compilation.md)
 - [Referencia de lenguajes y ecosistemas soportados](docs/supported-languages.md)
 - [Guión de grabación de demos (CLI y GUI)](docs/DEMO_SCRIPT.md)
+- [Firma de código en Windows (SmartScreen)](docs/WINDOWS_SIGNING.md)
 - [Registro de cambios (Changelog)](CHANGELOG.md)
 
 ---
