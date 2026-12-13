@@ -61,11 +61,19 @@ pub fn select_best_storage_dir(custom_out: Option<PathBuf>) -> PathBuf {
         return dir;
     }
 
-    let home_boxes = crate::config::get_user_config_dir().join("boxes");
-    let repo_boxes = get_forge_dir().join("dist/boxes");
+    if let Some(configured) = crate::config::get_configured_box_out_dir() {
+        let parent_ready = configured.parent().map(|p| p.exists()).unwrap_or(true);
+        if configured.is_dir() || (parent_ready && fs::create_dir_all(&configured).is_ok()) {
+            return configured;
+        }
+        log_warn(&format!(
+            "Directorio configurado box_out_dir no disponible ({}); usando ~/.dev-forge/boxes",
+            configured.display()
+        ));
+    }
 
+    let home_boxes = crate::config::get_user_config_dir().join("boxes");
     let _ = fs::create_dir_all(&home_boxes);
-    let _ = fs::create_dir_all(&repo_boxes);
 
     home_boxes
 }

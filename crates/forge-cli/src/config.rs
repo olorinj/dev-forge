@@ -20,6 +20,24 @@ pub fn get_env_path() -> PathBuf {
     get_user_config_dir().join("forge-host.env")
 }
 
+/// Returns the configured `box_out_dir` from `~/.dev-forge/config.toml` (`[gui].box_out_dir` or top-level `box_out_dir`), if set.
+pub fn get_configured_box_out_dir() -> Option<PathBuf> {
+    let toml_path = get_toml_path();
+    let content = std::fs::read_to_string(&toml_path).ok()?;
+    let val: toml::Value = toml::from_str(&content).ok()?;
+    let raw = val
+        .get("gui")
+        .and_then(|g| g.get("box_out_dir"))
+        .and_then(|v| v.as_str())
+        .or_else(|| val.get("box_out_dir").and_then(|v| v.as_str()))?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    }
+}
+
 pub fn save_host_profile(profile: &HostProfile) -> Result<()> {
     let config_dir = get_user_config_dir();
     std::fs::create_dir_all(&config_dir)
