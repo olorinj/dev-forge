@@ -8,11 +8,11 @@
 
 ## De la chispa al fuego: el día en que la forja cobró vida propia
 
-En un mundo de desarrollo cada vez más hiperconectado, donde casi cualquier compilación depende de cadenas de suministro remotas y servidores en la nube que devoran telemetría, en algunos casots también costes, siempre he defendido el valor del software artesanal: la soberanía de compilar en local, cara a cara con el silicio.
+En un mundo de desarrollo cada vez más hiperconectado, donde casi cualquier compilación depende de cadenas de suministro remotas y servidores en la nube que devoran telemetría —y en algunos casos también costes—, siempre he defendido el valor del software artesanal: la soberanía de compilar en local, cara a cara con el silicio.
 
 Todo desarrollador conoce esa sensación: estás inmerso en un proyecto apasionante (en mi caso, forjando el escudo de privacidad de [LexiShield](https://github.com/olorinj/lexishield)) y de pronto te encuentras en un laberinto de entornos. Necesitas que tu criatura hable con soltura en Linux, vista con elegancia nativa en Windows y respire en macOS.
 
-Al principio, **dev-forge** era solo un humilde aprendiz en el rincón más oscuro del taller: unos cuantos scripts de apoyo para no tener que saturar mi máquina anfitriona con giga de SDKs incompatibles ni alterar mi sistema operativo personal o corporativo. Pero los proyectos, al igual que los personajes en una buena historia, tienen la costumbre de crecer, evolucionar y reclamar su propio destino.
+Al principio, **dev-forge** era solo un humilde aprendiz en el rincón más oscuro del taller: unos cuantos scripts de apoyo para no tener que saturar mi máquina anfitriona con gigas de SDKs incompatibles ni alterar mi sistema operativo personal o corporativo. Pero los proyectos, al igual que los personajes en una buena historia, tienen la costumbre de crecer, evolucionar y reclamar su propio destino.
 
 La chispa prendió en el fuelle. El aprendiz superó con creces su propósito original, cobró identidad propia y se convirtió en la auténtica piedra angular de todos mis desarrollos: una cámara de forja hermética, 100% aislada y offline. Un lugar donde cualquier código fuente entra como mineral en bruto y emerge templado como un binario nativo de alta precisión, sin que un solo byte ensucie el sistema anfitrión.
 
@@ -47,18 +47,27 @@ flowchart TD
 ```
 
 ### Interfaz gráfica de escritorio (`dev-forge-gui`)
-A partir de la versión **1.0.0**, `dev-forge` incorpora una interfaz gráfica nativa ultraligera construida en Rust con `egui` / `eframe` (sin requerir WebKit ni Node.js):
+`dev-forge` (v**3.0.1**) incorpora una interfaz gráfica nativa ultraligera construida en Rust con `egui` / `eframe` (sin requerir WebKit ni Node.js):
 - **Barras contextuales adaptativas (Tier 1 y Tier 2)**: acceso en 1 clic a proyecto activo, destino, componente, empaquetado y control de VMs/boxes, con modo lienzo limpio (`F11`) y ayuda contextual (`❔` / `F1`).
-- **Multiidioma automático (i18n)**: detecta el idioma del sistema operativo y ofrece soporte nativo en **español (`es`)**, **inglés (`en`)**, **chino simplificado (`zh`)**, **alemán (`de`)** y **francés (`fr`)**, persistiendo preferencias en `~/.dev-forge/config.toml`.
+- **IDE Remoto (VS Code Remote-SSH) integrado**: tarjeta dedicada en la vista **Máquinas (VMs)** con selector de máquina, perfil (`full`, `rust`, `python`, `cpp`, `web`), opción `--no-launch`, vista previa del comando CLI equivalente, instrucciones rápidas y guía detallada desplegable.
+- **Multiidioma automático (i18n) sincronizado CLI + GUI**: detecta el idioma del sistema operativo y ofrece soporte nativo en **español (`es`)**, **inglés (`en`)**, **chino simplificado (`zh`)**, **alemán (`de`)** y **francés (`fr`)**, persistiendo preferencias en `~/.dev-forge/config.toml` y propagando `DEV_FORGE_LANG` a `dev-forge-cli`.
 - **Tema oscuro y claro de alto contraste** (contrato visual en [`DESIGN.md`](DESIGN.md)) e icono minimalista de forja integrado en la barra superior, ayuda contextual y ejecutables `.exe` de Windows.
 - **Dock inferior persistente**: estado en tiempo real, botón directo de compilación (`F5`) / cancelación y consola integrada redimensionable y maximizable (buffer FIFO de 2.000 líneas en memoria + log completo en `~/.dev-forge/logs/` con botón **Abrir log**).
+
+### Vista previa en acción (GUI y Terminal)
+
+| Interfaz gráfica (`dev-forge-gui`) | Terminal (`dev-forge-cli`) |
+| :---: | :---: |
+| ![Demo de dev-forge-gui](docs/assets/dev-forge-gui.gif) | ![Demo de dev-forge-cli](docs/assets/dev-forge-cli.gif) |
+
+> Para regenerar estas capturas animadas con prompt anónimo y sin exponer rutas personales, consulta el [Guión de grabación de demos](docs/DEMO_SCRIPT.md) y los scripts [`scripts/record-demo.sh`](scripts/record-demo.sh) (Linux) / [`scripts/record-demo.ps1`](scripts/record-demo.ps1) (Windows).
 
 ---
 
 ## Características principales
 
 - **100% offline**: Ejecución y empaquetado directo en local sin depender de servicios remotos de CI ni transferir código a la nube.
-- **Soporte multi-lenguaje nativo**:
+- **Soporte multilenguaje nativo**:
   - **Rust**: Soporte completo para aplicaciones CLI y GUIs en Tauri.
   - **Java**: OpenJDK 21 LTS y Gradle.
   - **Python**: Empaquetado en ejecutables independientes con PyInstaller y gestión con UV o Poetry.
@@ -167,7 +176,7 @@ El orquestador ofrece paridad total de comandos en ambos shells:
 ### 1. Compilar cualquier proyecto
 
 #### Menú interactivo guiado (por defecto)
-Si ejecutas `dev-forge build` sin parámetros, el orquestador inicia un asistente interactivo en terminal para guiarte en 4 pasos:
+Si ejecutas `dev-forge build` sin parámetros, el orquestador inicia un asistente interactivo en terminal para guiarte en 5 pasos:
 1. **Selección de proyecto**: Si te encuentras en un proyecto, lo selecciona automáticamente; si estás en un directorio neutro, te permite elegir entre los últimos 5 proyectos usados o introducir una ruta manual (con soporte para `~`).
 2. **Componente**: Todos (CLI + GUI), solo CLI, solo aplicación GUI o ejecutables de prueba (`test runners`).
 3. **Destino (Target OS)**: Todos (Linux, Windows, macOS), solo Linux, solo Windows o solo macOS.
@@ -234,18 +243,23 @@ dev-forge compact linux              # Compactar solo forge-linux (limpieza inte
 
 ### 5. Configuración de entornos de desarrollo en VS Code (`ide`)
 
-`dev-forge` permite convertir la máquina virtual `forge-linux` en un entorno de desarrollo interactivo para VS Code conectado vía SSH con todas las herramientas nativas del lenguaje:
+`dev-forge` permite convertir la máquina virtual `forge-linux` (u otra VM de la forja) en un entorno de desarrollo interactivo para VS Code conectado vía Remote-SSH, registrando automáticamente `~/.ssh/config` e inyectando `.vscode/extensions.json` y `.vscode/settings.json`:
 
 ```bash
-# Configurar entorno para Rust (rust-analyzer, lldb, tareas cargo)
-dev-forge ide setup-vscode -p /ruta/a/mi-proyecto --profile rust
+# Abrir VS Code Remote con perfil completo (por defecto)
+dev-forge ide forge-linux --profile full --project /ruta/a/mi-proyecto
 
-# Configurar entorno para Python (intérprete VM, ruff)
-dev-forge ide setup-vscode -p /ruta/a/mi-proyecto --profile python
+# Configurar entorno para Rust (rust-analyzer, CodeLLDB, rustfmt)
+dev-forge ide forge-linux --profile rust --project /ruta/a/mi-proyecto
 
-# Otros perfiles disponibles: go, java, c
-dev-forge ide setup-vscode -p /ruta/a/mi-proyecto --profile go
+# Configurar entorno para Python (Pylance, Ruff)
+dev-forge ide forge-linux --profile python --project /ruta/a/mi-proyecto
+
+# Solo registrar ~/.ssh/config y perfil .vscode sin lanzar la ventana de VS Code
+dev-forge ide forge-linux --profile cpp --project /ruta/a/mi-proyecto --no-launch
 ```
+
+Perfiles disponibles: `full`, `rust`, `python`, `cpp` y `web`. También disponible directamente desde la tarjeta **IDE Remoto (VS Code Remote-SSH)** en la pestaña **Máquinas (VMs)** de `dev-forge-gui`.
 
 ### 6. Orquestación aislada de CI/CD runners (`runner`)
 
@@ -271,7 +285,7 @@ Para más detalles sobre la arquitectura del runner aislado, consulta [`docs/git
 
 ---
 
-## Banco de pruebas multi-lenguaje (`HashForge`)
+## Banco de pruebas multilenguaje (`HashForge`)
 
 `dev-forge` incluye un banco de pruebas integral en [`examples/hashforge/`](examples/hashforge/README.md) compuesto por **7 implementaciones** que calculan exactamente los mismos resúmenes criptográficos (**SHA-256** y **MD5**) sobre un vector de prueba constante (`"dev-forge test"`):
 
@@ -340,6 +354,7 @@ Para consultar detalles de implementación, diagramas de arquitectura interna o 
 - [Arquitectura de subagentes especializados y flujo de delegación](docs/subagents.md)
 - [Compilación y firmado de interfaces gráficas para macOS desde Linux](docs/macos-gui-compilation.md)
 - [Referencia de lenguajes y ecosistemas soportados](docs/supported-languages.md)
+- [Guión de grabación de demos (CLI y GUI)](docs/DEMO_SCRIPT.md)
 - [Registro de cambios (Changelog)](CHANGELOG.md)
 
 ---

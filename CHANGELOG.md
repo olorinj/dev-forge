@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] - 2026-12-13
+
+### Added
+- **Tarjeta dedicada de IDE Remoto (`dev-forge-cli ide`) en `dev-forge-gui`**:
+  - Integración completa en la pestaña **Máquinas (VMs)** con selector de máquina (`forge-linux`, `forge-windows`, `forge-runner`), selector de perfil (`full`, `rust`, `python`, `cpp`, `web`), opción `--no-launch`, vista previa en vivo del comando CLI equivalente, instrucciones rápidas y guía detallada desplegable.
+  - Persistencia no destructiva de `ide_profile` e `ide_no_launch` en `~/.dev-forge/config.toml` bajo `[gui]`.
+- **Internacionalización (i18n) en `dev-forge-cli` sincronizada con la GUI**:
+  - Nuevo módulo `crates/forge-cli/src/i18n.rs` con soporte para `es`, `en`, `zh`, `de` y `fr` (resolución `DEV_FORGE_LANG` → `LC_ALL` → `LANG` → `en`).
+  - Localización del banner, etiquetas de log (`terminal.rs`: `AVISO`/`WARN`/`警告`/`WARNUNG`/`AVERTISSEMENT`, `ERROR`/`FEHLER`/`ERREUR`) y flujo completo de `ide.rs`.
+  - Propagación automática de `DEV_FORGE_LANG` desde `dev-forge-gui` a los subprocesos de `dev-forge-cli`.
+- **Scripts de grabación de demos con privacidad y guión oficial**:
+  - Nuevos scripts `scripts/record-demo.sh` (Linux) y `scripts/record-demo.ps1` (Windows) con modo `clean-shell` (prompt anónimo `forge$ ` / `forge> ` sin usuario ni rutas personales) y optimización de GIFs con `ffmpeg` (`palettegen`/`paletteuse`).
+  - Nuevo guión paso a paso [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) para grabar la CLI y la GUI.
+
+### Fixed
+- **Corrección de argumentos CLI al lanzar `VS Code Remote` desde la GUI**:
+  - Sustitución de los argumentos inválidos (`--machine` / `-p <ruta>`) por el helper testeado `build_ide_args` (`ide <machine> --profile <profile> --project <ruta> [--no-launch]`).
+- **Documentación y ortografía en `README.md`**:
+  - Actualizada la sección `dev-forge ide` con la sintaxis y perfiles reales, añadida la galería visual de GIFs y corregidas erratas tipográficas.
+
 ## [1.0.0] - 2026-12-03
 
 ### Added

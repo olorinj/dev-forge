@@ -1,6 +1,6 @@
 [package]
 name = "dev-forge"
-version = "1.0.0"
+version = "3.0.1"
 edition = "2021"
 description = "Universal multi-language headless build forge orchestrator - Shim Launcher"
 authors = ["dev-forge team"]
