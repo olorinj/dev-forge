@@ -360,9 +360,13 @@ pub enum BoxAction {
         #[arg(short, long)]
         description: Option<String>,
 
-        /// Directory containing .box and .sha256 artifacts to publish
-        #[arg(long, default_value = "dist/boxes")]
-        box_dir: PathBuf,
+        /// Directory containing .box and .sha256 artifacts to publish (defaults to box_out_dir in config.toml)
+        #[arg(long)]
+        box_dir: Option<PathBuf>,
+
+        /// Keep temporary .part* split files after successful upload (deleted by default to save disk space)
+        #[arg(long, default_value_t = false)]
+        keep_parts: bool,
     },
 
     /// Package a virtual machine into an optimized pre-baked VDI box

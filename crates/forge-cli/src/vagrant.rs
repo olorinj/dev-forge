@@ -1396,7 +1396,9 @@ pub fn cmd_box(action: &crate::cli::BoxAction) -> Result<()> {
             yes,
             description,
             box_dir,
+            keep_parts,
         } => {
+            let resolved_dir = crate::box_mgr::select_best_storage_dir(box_dir.clone());
             crate::box_mgr::execute_publish(crate::box_mgr::PublishOptions {
                 machine: machine.clone(),
                 version: version.clone(),
@@ -1406,7 +1408,8 @@ pub fn cmd_box(action: &crate::cli::BoxAction) -> Result<()> {
                 prerelease: *prerelease,
                 auto_yes: *yes,
                 custom_desc: description.clone(),
-                box_dir: box_dir.clone(),
+                box_dir: resolved_dir,
+                keep_parts: *keep_parts,
             })?;
         }
         crate::cli::BoxAction::Package {

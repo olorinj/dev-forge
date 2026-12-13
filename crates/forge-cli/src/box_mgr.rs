@@ -516,6 +516,7 @@ pub struct PublishOptions {
     pub auto_yes: bool,
     pub custom_desc: Option<String>,
     pub box_dir: PathBuf,
+    pub keep_parts: bool,
 }
 
 /// Divide un archivo grande en chunks binarios (.part00, .part01...) si supera split_threshold_bytes
@@ -941,6 +942,22 @@ pub fn execute_publish(opts: PublishOptions) -> Result<()> {
             "Publicación completada en GitHub Release: https://github.com/{}/releases/tag/{}",
             repo, tag
         ));
+    }
+
+    if !opts.keep_parts {
+        let mut removed = 0usize;
+        for a in &artifacts_to_upload {
+            let fname = a.file_name().unwrap_or_default().to_string_lossy();
+            if fname.contains(".box.part") && a.is_file() && fs::remove_file(a).is_ok() {
+                removed += 1;
+            }
+        }
+        if removed > 0 {
+            log_info(&format!(
+                "Limpieza automática: {} archivos temporales de partición (.part*) eliminados tras la subida.",
+                removed
+            ));
+        }
     }
 
     Ok(())

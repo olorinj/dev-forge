@@ -697,12 +697,23 @@ impl ForgeGuiApp {
                             .add_enabled(!busy, egui::Button::new(tr.box_rebuild_btn))
                             .clicked()
                         {
-                            let mut args = vec!["box".into(), "rebuild".into(), vm];
+                            let mut args = vec!["box".into(), "rebuild".into(), vm.clone()];
                             if is_safe_path_arg(&out_dir) {
                                 args.push("-o".into());
-                                args.push(out_dir);
+                                args.push(out_dir.clone());
                             }
                             self.start_cli_task("box rebuild", args, ctx);
+                        }
+                        if ui
+                            .add_enabled(!busy, egui::Button::new(tr.box_publish_btn))
+                            .clicked()
+                        {
+                            let mut args = vec!["box".into(), "publish".into(), vm, "--yes".into()];
+                            if is_safe_path_arg(&out_dir) {
+                                args.push("--box-dir".into());
+                                args.push(out_dir);
+                            }
+                            self.start_cli_task("box publish", args, ctx);
                         }
                         if ui.button(tr.refresh_btn).clicked() {
                             self.trigger_env_refresh(ctx.clone());
