@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **CLI (`dev-forge up <vm> [--box-source ask|github|build]`)**: si la box canónica (`olorinj/dev-forge-*`) aún no está instalada en Vagrant y hay terminal interactiva, pregunta al usuario si desea descargar la box precompilada desde GitHub Releases (`[1]`, recomendado) o crear y aprovisionar la VM localmente desde cero (`[2]`).
   - **GUI (`dev-forge-gui`)**: al pulsar **Arrancar VM** cuando la box no aparece instalada en Vagrant, muestra un diálogo modal (traducido a `es`, `en`, `zh`, `de` y `fr`) con las opciones **Descargar desde GitHub (Recomendado)**, **Crear / aprovisionar localmente** y **Cancelar**.
 
+### Fixed
+- **Arranque standalone sin carpeta `provision/` (`Vagrantfile`)**:
+  - Condicionados los bloques `vm.provision` de `forge-linux`, `forge-windows` y `forge-runner` con `if File.exist?(...)` para que Vagrant no falle validando rutas de aprovisionamiento inexistentes en instalaciones standalone (`~/.dev-forge/runtime/`) al usar boxes precompiladas.
+
 ## [3.0.5] - 2026-12-14
 
 ### Fixed

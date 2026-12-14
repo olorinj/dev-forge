@@ -167,12 +167,14 @@ Vagrant.configure("2") do |config|
 
     # Aprovisionamiento declarativo e idempotente con Ansible
     # Si la box ya esta pre-compilada, no se ejecuta en cada boot ordinario a menos que se fuerce con --provision
-    linux.vm.provision "ansible", run: linux_run_provision do |ansible|
-      ansible.playbook = "provision/ansible/linux.yml"
-      ansible.compatibility_mode = "2.0"
-      ansible.extra_vars = {
-        host_keyboard: linux_layout
-      }
+    if File.exist?(File.expand_path("provision/ansible/linux.yml", __dir__))
+      linux.vm.provision "ansible", run: linux_run_provision do |ansible|
+        ansible.playbook = "provision/ansible/linux.yml"
+        ansible.compatibility_mode = "2.0"
+        ansible.extra_vars = {
+          host_keyboard: linux_layout
+        }
+      end
     end
   end
 
@@ -211,14 +213,16 @@ Vagrant.configure("2") do |config|
     end
 
     # Aprovisionamiento declarativo e idempotente con Ansible sobre WinRM
-    win.vm.provision "ansible", run: windows_run_provision do |ansible|
-      ansible.playbook = "provision/ansible/windows.yml"
-      ansible.compatibility_mode = "2.0"
-      ansible.extra_vars = {
-        ansible_winrm_scheme: "http",
-        ansible_winrm_server_cert_validation: "ignore",
-        host_language_tag: win_lang_tag
-      }
+    if File.exist?(File.expand_path("provision/ansible/windows.yml", __dir__))
+      win.vm.provision "ansible", run: windows_run_provision do |ansible|
+        ansible.playbook = "provision/ansible/windows.yml"
+        ansible.compatibility_mode = "2.0"
+        ansible.extra_vars = {
+          ansible_winrm_scheme: "http",
+          ansible_winrm_server_cert_validation: "ignore",
+          host_language_tag: win_lang_tag
+        }
+      end
     end
   end
 
@@ -257,7 +261,9 @@ Vagrant.configure("2") do |config|
       vb.customize ["modifyvm", :id, "--groups", "/DEV-FORGE"]
     end
 
-    runner.vm.provision "shell", run: runner_run_provision, path: "provision/runner/setup-runner.sh"
+    if File.exist?(File.expand_path("provision/runner/setup-runner.sh", __dir__))
+      runner.vm.provision "shell", run: runner_run_provision, path: "provision/runner/setup-runner.sh"
+    end
   end
 end
 
