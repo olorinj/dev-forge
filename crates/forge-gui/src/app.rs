@@ -18,6 +18,89 @@ use std::sync::mpsc::{self, Receiver};
 
 pub const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon.png");
 
+// Uniform button geometry tokens (orthogonal by action group)
+const BTN_ICON: Vec2 = Vec2::new(30.0, 28.0);
+const BTN_TOOLBAR: Vec2 = Vec2::new(112.0, 28.0);
+const BTN_CTA_TOOLBAR: Vec2 = Vec2::new(136.0, 28.0);
+const BTN_DOCK: Vec2 = Vec2::new(92.0, 26.0);
+const BTN_CARD_ACTION: Vec2 = Vec2::new(124.0, 32.0);
+const BTN_SETTINGS_ACTION: Vec2 = Vec2::new(168.0, 32.0);
+const BTN_ARCHIVE_INSTALL: Vec2 = Vec2::new(152.0, 28.0);
+const BTN_DELETE_ROW: Vec2 = Vec2::new(96.0, 28.0);
+const BTN_MODAL: Vec2 = Vec2::new(124.0, 30.0);
+
+#[derive(Clone, Copy)]
+enum BtnIntent {
+    Primary,
+    Secondary,
+    DangerOutline,
+    DangerSolid,
+}
+
+fn styled_button(
+    label: impl Into<String>,
+    intent: BtnIntent,
+    size: Vec2,
+    tokens: ThemeTokens,
+) -> egui::Button<'static> {
+    let text = label.into();
+    match intent {
+        BtnIntent::Primary => egui::Button::new(
+            RichText::new(text)
+                .color(tokens.cta_text)
+                .strong()
+                .size(12.5),
+        )
+        .fill(tokens.cta_fill)
+        .stroke(Stroke::new(1.0_f32, tokens.accent_fg))
+        .corner_radius(CornerRadius::same(6))
+        .min_size(size),
+        BtnIntent::Secondary => {
+            egui::Button::new(RichText::new(text).color(tokens.text_primary).size(12.5))
+                .corner_radius(CornerRadius::same(6))
+                .min_size(size)
+        }
+        BtnIntent::DangerOutline => {
+            let tint = Color32::from_rgba_unmultiplied(
+                tokens.error_fg.r(),
+                tokens.error_fg.g(),
+                tokens.error_fg.b(),
+                20,
+            );
+            egui::Button::new(RichText::new(text).color(tokens.error_fg).size(12.5))
+                .fill(tint)
+                .stroke(Stroke::new(1.0_f32, tokens.error_fg))
+                .corner_radius(CornerRadius::same(6))
+                .min_size(size)
+        }
+        BtnIntent::DangerSolid => egui::Button::new(
+            RichText::new(text)
+                .color(Color32::WHITE)
+                .strong()
+                .size(12.5),
+        )
+        .fill(tokens.danger_fill)
+        .stroke(Stroke::new(1.0_f32, tokens.error_fg))
+        .corner_radius(CornerRadius::same(6))
+        .min_size(size),
+    }
+}
+
+fn status_pill(ui: &mut egui::Ui, text: impl Into<String>, fg: Color32, bg: Color32) {
+    egui::Frame::NONE
+        .fill(bg)
+        .stroke(Stroke::new(1.0_f32, fg))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(10, 3))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text.into()).color(fg).size(12.0).strong());
+        });
+}
+
+fn tinted_bg(col: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), alpha)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
     Build,
@@ -195,7 +278,8 @@ impl ForgeGuiApp {
         };
 
         app.logs.push(format!(
-            "[dev-forge-gui v1.0.0] {}",
+            "[dev-forge-gui v{}] {}",
+            env!("CARGO_PKG_VERSION"),
             app.active_lang.tr().status_ready
         ));
         app.trigger_env_refresh(cc.egui_ctx.clone());
@@ -451,7 +535,7 @@ impl ForgeGuiApp {
                             .color(tokens.text_strong),
                     );
                     ui.label(
-                        RichText::new("v1.0.0")
+                        RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                             .size(11.5)
                             .color(tokens.accent_fg)
                             .monospace()
@@ -483,7 +567,15 @@ impl ForgeGuiApp {
                         self.set_project(p);
                     }
 
-                    if ui.button(tr.browse_btn).clicked() {
+                    if ui
+                        .add(styled_button(
+                            tr.browse_btn,
+                            BtnIntent::Secondary,
+                            BTN_TOOLBAR,
+                            tokens,
+                        ))
+                        .clicked()
+                    {
                         self.folder_picker = Some(FolderPickerState::open(
                             PickerTarget::Project,
                             &self.project.path,
@@ -494,22 +586,22 @@ impl ForgeGuiApp {
                     if ui
                         .add_enabled(
                             can_build,
-                            egui::Button::new(
-                                RichText::new(tr.build_shortcut_btn)
-                                    .color(tokens.cta_text)
-                                    .strong(),
-                            )
-                            .fill(tokens.cta_fill),
+                            styled_button(
+                                tr.build_shortcut_btn,
+                                BtnIntent::Primary,
+                                BTN_CTA_TOOLBAR,
+                                tokens,
+                            ),
                         )
                         .clicked()
                     {
                         self.start_build(ctx);
                     }
 
-                    // Right-aligned controls: [❔ Help] at far-right, preceded by Theme, Clean Canvas, Language
+                    // Right-aligned controls: [❔ Help] at far-right, preceded by Theme and Language
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
-                            .button(RichText::new("❔").strong().color(tokens.text_strong))
+                            .add(styled_button("❔", BtnIntent::Secondary, BTN_ICON, tokens))
                             .on_hover_text(tr.help_tip)
                             .clicked()
                         {
@@ -522,7 +614,16 @@ impl ForgeGuiApp {
                         } else {
                             tr.theme_dark_tip
                         };
-                        if ui.button(theme_icon).on_hover_text(theme_tip).clicked() {
+                        if ui
+                            .add(styled_button(
+                                theme_icon,
+                                BtnIntent::Secondary,
+                                BTN_ICON,
+                                tokens,
+                            ))
+                            .on_hover_text(theme_tip)
+                            .clicked()
+                        {
                             self.prefs.dark_mode = !self.prefs.dark_mode;
                             let _ = save_preferences(&self.prefs);
                         }
@@ -646,12 +747,28 @@ impl ForgeGuiApp {
 
                     ActiveTab::Vms => {
                         if ui
-                            .add_enabled(!busy, egui::Button::new(tr.vm_halt_all_btn))
+                            .add_enabled(
+                                !busy,
+                                styled_button(
+                                    tr.vm_halt_all_btn,
+                                    BtnIntent::Secondary,
+                                    BTN_TOOLBAR,
+                                    tokens,
+                                ),
+                            )
                             .clicked()
                         {
                             self.start_cli_task("halt", vec!["halt".into()], ctx);
                         }
-                        if ui.button(tr.refresh_btn).clicked() {
+                        if ui
+                            .add(styled_button(
+                                tr.refresh_btn,
+                                BtnIntent::Secondary,
+                                BTN_TOOLBAR,
+                                tokens,
+                            ))
+                            .clicked()
+                        {
                             self.trigger_env_refresh(ctx.clone());
                         }
                     }
@@ -666,7 +783,15 @@ impl ForgeGuiApp {
                         let vm = self.selected_vm.clone();
                         let out_dir = self.prefs.box_out_dir.clone();
                         if ui
-                            .add_enabled(!busy, egui::Button::new(tr.box_package_btn))
+                            .add_enabled(
+                                !busy,
+                                styled_button(
+                                    tr.box_package_btn,
+                                    BtnIntent::Secondary,
+                                    BTN_TOOLBAR,
+                                    tokens,
+                                ),
+                            )
                             .on_hover_text(tr.box_package_tip)
                             .clicked()
                         {
@@ -678,7 +803,15 @@ impl ForgeGuiApp {
                             self.start_cli_task("box package", args, ctx);
                         }
                         if ui
-                            .add_enabled(!busy, egui::Button::new(tr.box_install_btn))
+                            .add_enabled(
+                                !busy,
+                                styled_button(
+                                    tr.box_install_btn,
+                                    BtnIntent::Secondary,
+                                    BTN_TOOLBAR,
+                                    tokens,
+                                ),
+                            )
                             .on_hover_text(tr.box_install_tip)
                             .clicked()
                         {
@@ -699,7 +832,15 @@ impl ForgeGuiApp {
                             self.start_cli_task("box install", args, ctx);
                         }
                         if ui
-                            .add_enabled(!busy, egui::Button::new(tr.box_rebuild_btn))
+                            .add_enabled(
+                                !busy,
+                                styled_button(
+                                    tr.box_rebuild_btn,
+                                    BtnIntent::Secondary,
+                                    BTN_TOOLBAR,
+                                    tokens,
+                                ),
+                            )
                             .on_hover_text(tr.box_rebuild_tip)
                             .clicked()
                         {
@@ -711,7 +852,15 @@ impl ForgeGuiApp {
                             self.start_cli_task("box rebuild", args, ctx);
                         }
                         if ui
-                            .add_enabled(!busy, egui::Button::new(tr.box_publish_btn))
+                            .add_enabled(
+                                !busy,
+                                styled_button(
+                                    tr.box_publish_btn,
+                                    BtnIntent::Secondary,
+                                    BTN_TOOLBAR,
+                                    tokens,
+                                ),
+                            )
                             .on_hover_text(tr.box_publish_tip)
                             .clicked()
                         {
@@ -722,7 +871,15 @@ impl ForgeGuiApp {
                             }
                             self.start_cli_task("box publish", args, ctx);
                         }
-                        if ui.button(tr.refresh_btn).clicked() {
+                        if ui
+                            .add(styled_button(
+                                tr.refresh_btn,
+                                BtnIntent::Secondary,
+                                BTN_TOOLBAR,
+                                tokens,
+                            ))
+                            .clicked()
+                        {
                             self.trigger_env_refresh(ctx.clone());
                         }
                     }
@@ -801,12 +958,28 @@ impl ForgeGuiApp {
                     } else {
                         tr.maximize_logs_btn
                     };
-                    if ui.button(max_label).clicked() {
+                    if ui
+                        .add(styled_button(
+                            max_label,
+                            BtnIntent::Secondary,
+                            BTN_DOCK,
+                            tokens,
+                        ))
+                        .clicked()
+                    {
                         self.dock_log_maximized = !self.dock_log_maximized;
                     }
                 }
 
-                if ui.button(tr.copy_logs_btn).clicked() {
+                if ui
+                    .add(styled_button(
+                        tr.copy_logs_btn,
+                        BtnIntent::Secondary,
+                        BTN_DOCK,
+                        tokens,
+                    ))
+                    .clicked()
+                {
                     let all_text: String = self
                         .logs
                         .iter()
@@ -816,12 +989,28 @@ impl ForgeGuiApp {
                     ctx.copy_text(all_text);
                 }
 
-                if ui.button(tr.clear_logs_btn).clicked() {
+                if ui
+                    .add(styled_button(
+                        tr.clear_logs_btn,
+                        BtnIntent::Secondary,
+                        BTN_DOCK,
+                        tokens,
+                    ))
+                    .clicked()
+                {
                     self.logs.clear();
                 }
 
                 if let Some(log_path) = self.logs.log_file_path().cloned() {
-                    if ui.button(tr.open_log_btn).clicked() {
+                    if ui
+                        .add(styled_button(
+                            tr.open_log_btn,
+                            BtnIntent::Secondary,
+                            BTN_DOCK,
+                            tokens,
+                        ))
+                        .clicked()
+                    {
                         open_in_file_manager(&log_path);
                     }
                 }
@@ -829,12 +1018,12 @@ impl ForgeGuiApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if self.running_task.is_some() {
                         if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(tr.cancel_btn).color(Color32::WHITE).strong(),
-                                )
-                                .fill(tokens.danger_fill),
-                            )
+                            .add(styled_button(
+                                tr.cancel_btn,
+                                BtnIntent::DangerSolid,
+                                BTN_CTA_TOOLBAR,
+                                tokens,
+                            ))
                             .clicked()
                         {
                             if let Some(ref task) = self.running_task {
@@ -842,14 +1031,12 @@ impl ForgeGuiApp {
                             }
                         }
                     } else if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(tr.build_now_btn)
-                                    .color(tokens.cta_text)
-                                    .strong(),
-                            )
-                            .fill(tokens.cta_fill),
-                        )
+                        .add(styled_button(
+                            tr.build_now_btn,
+                            BtnIntent::Primary,
+                            BTN_CTA_TOOLBAR,
+                            tokens,
+                        ))
                         .clicked()
                     {
                         self.start_build(ctx);
@@ -912,30 +1099,59 @@ impl ForgeGuiApp {
                     .iter()
                     .filter(|v| v.state == VmState::Running)
                     .count();
-                ui.vertical_centered_justified(|ui| {
-                    for (tab, icon, label) in [
-                        (ActiveTab::Build, "🚀", tr.nav_build),
-                        (ActiveTab::Vms, "🖥", tr.nav_vms),
-                        (ActiveTab::Boxes, "📦", tr.nav_boxes),
-                        (ActiveTab::Settings, "⚙", tr.nav_settings),
-                    ] {
-                        let active = self.active_tab == tab;
-                        let display = if tab == ActiveTab::Vms && running_vm_count > 0 {
-                            format!("{icon}  {label}  ● {running_vm_count}")
-                        } else {
-                            format!("{icon}  {label}")
-                        };
-                        let text = RichText::new(display).size(13.5);
-                        let text = if active { text.strong() } else { text };
-                        if ui.selectable_label(active, text).clicked() {
-                            self.active_tab = tab;
-                            if tab == ActiveTab::Boxes {
-                                self.refresh_box_archives();
-                            }
-                        }
-                        ui.add_space(4.0);
+                let nav_w = ui.available_width();
+                for (tab, icon, label) in [
+                    (ActiveTab::Build, "🚀", tr.nav_build),
+                    (ActiveTab::Vms, "🖥", tr.nav_vms),
+                    (ActiveTab::Boxes, "📦", tr.nav_boxes),
+                    (ActiveTab::Settings, "⚙", tr.nav_settings),
+                ] {
+                    let active = self.active_tab == tab;
+                    let display = if tab == ActiveTab::Vms && running_vm_count > 0 {
+                        format!("{icon}  {label}  ● {running_vm_count}")
+                    } else {
+                        format!("{icon}  {label}")
+                    };
+                    let fill = if active {
+                        tinted_bg(tokens.accent_fg, 34)
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let stroke = if active {
+                        Stroke::new(1.0_f32, tinted_bg(tokens.accent_fg, 120))
+                    } else {
+                        Stroke::NONE
+                    };
+                    let text_col = if active {
+                        tokens.text_strong
+                    } else {
+                        tokens.text_secondary
+                    };
+                    let text = RichText::new(display).size(13.5).color(text_col);
+                    let text = if active { text.strong() } else { text };
+                    let resp = ui.add(
+                        egui::Button::new(text)
+                            .fill(fill)
+                            .stroke(stroke)
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(Vec2::new(nav_w, 36.0)),
+                    );
+                    if active {
+                        let bar = Rect::from_min_size(
+                            egui::pos2(resp.rect.min.x + 2.0, resp.rect.min.y + 6.0),
+                            Vec2::new(3.5, resp.rect.height() - 12.0),
+                        );
+                        ui.painter()
+                            .rect_filled(bar, CornerRadius::same(2), tokens.accent_fg);
                     }
-                });
+                    if resp.clicked() {
+                        self.active_tab = tab;
+                        if tab == ActiveTab::Boxes {
+                            self.refresh_box_archives();
+                        }
+                    }
+                    ui.add_space(5.0);
+                }
             });
     }
 
@@ -965,58 +1181,81 @@ impl ForgeGuiApp {
                         .color(tokens.text_strong),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(tr.refresh_btn).clicked() {
+                    if ui
+                        .add(styled_button(
+                            tr.refresh_btn,
+                            BtnIntent::Secondary,
+                            BTN_TOOLBAR,
+                            tokens,
+                        ))
+                        .clicked()
+                    {
                         self.project = DetectedProject::inspect(&self.project.path);
                     }
                 });
             });
-            ui.add_space(6.0);
-            egui::Grid::new("project_summary_grid")
-                .num_columns(2)
-                .spacing([16.0, 8.0])
+            ui.add_space(8.0);
+
+            // Visual summary badges (stack, version, artifacts count, multi-GUI targets)
+            ui.horizontal_wrapped(|ui| {
+                status_pill(
+                    ui,
+                    format!("{} {}", tr.field_stack, self.project.stack),
+                    tokens.accent_fg,
+                    tinted_bg(tokens.accent_fg, 26),
+                );
+                status_pill(
+                    ui,
+                    format!("{} v{}", tr.field_version, self.project.version),
+                    tokens.text_strong,
+                    tokens.bg_elevated,
+                );
+                status_pill(
+                    ui,
+                    format!("📦 {}", self.project.artifacts.len()),
+                    tokens.text_secondary,
+                    tokens.bg_subtle,
+                );
+                for gui in &self.project.gui_targets {
+                    status_pill(
+                        ui,
+                        format!("GUI: {gui}"),
+                        tokens.warning_fg,
+                        tinted_bg(tokens.warning_fg, 24),
+                    );
+                }
+            });
+
+            ui.add_space(8.0);
+            egui::Frame::NONE
+                .fill(tokens.bg_subtle)
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::symmetric(10, 6))
+                .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
                 .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(tr.field_path)
-                            .color(tokens.text_secondary)
-                            .strong(),
-                    );
-                    ui.label(
-                        RichText::new(self.project.path.display().to_string())
-                            .monospace()
-                            .size(13.0)
-                            .color(tokens.text_primary),
-                    );
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new(tr.field_stack)
-                            .color(tokens.text_secondary)
-                            .strong(),
-                    );
-                    ui.label(
-                        RichText::new(&self.project.stack)
-                            .color(tokens.accent_fg)
-                            .strong(),
-                    );
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new(tr.field_version)
-                            .color(tokens.text_secondary)
-                            .strong(),
-                    );
-                    ui.label(
-                        RichText::new(&self.project.version)
-                            .monospace()
-                            .color(tokens.text_strong)
-                            .strong(),
-                    );
-                    ui.end_row();
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(tr.field_path)
+                                .size(12.5)
+                                .color(tokens.text_muted)
+                                .strong(),
+                        );
+                        ui.label(
+                            RichText::new(self.project.path.display().to_string())
+                                .monospace()
+                                .size(12.5)
+                                .color(tokens.text_primary),
+                        );
+                    });
                 });
 
             ui.add_space(8.0);
-            ui.checkbox(&mut self.keep_vm, tr.opt_keep_vm);
-            ui.checkbox(&mut self.clean_before_build, tr.opt_clean_cache);
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.keep_vm, tr.opt_keep_vm);
+                ui.add_space(16.0);
+                ui.checkbox(&mut self.clean_before_build, tr.opt_clean_cache);
+            });
         });
 
         ui.add_space(12.0);
@@ -1034,7 +1273,15 @@ impl ForgeGuiApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let dist_dir = self.project.path.join("dist");
                     if ui
-                        .add_enabled(dist_dir.is_dir(), egui::Button::new(tr.open_dist_btn))
+                        .add_enabled(
+                            dist_dir.is_dir(),
+                            styled_button(
+                                tr.open_dist_btn,
+                                BtnIntent::Secondary,
+                                BTN_TOOLBAR,
+                                tokens,
+                            ),
+                        )
                         .clicked()
                     {
                         open_in_file_manager(&dist_dir);
@@ -1122,9 +1369,10 @@ impl ForgeGuiApp {
                 }
             };
 
-            card_frame(tokens).show(ui, |ui| {
+            let card_resp = card_frame(tokens).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
+                    ui.add_space(4.0);
                     ui.label(RichText::new(badge_icon).color(badge_col).size(15.0));
                     ui.label(
                         RichText::new(vm.display_name)
@@ -1138,49 +1386,60 @@ impl ForgeGuiApp {
                             .color(tokens.text_secondary),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        egui::Frame::NONE
-                            .fill(badge_bg)
-                            .stroke(Stroke::new(1.0_f32, badge_col))
-                            .corner_radius(CornerRadius::same(12))
-                            .inner_margin(Margin::symmetric(10, 3))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(format!("{badge_icon} {badge_txt}"))
-                                        .color(badge_col)
-                                        .size(12.0)
-                                        .strong(),
-                                );
-                            });
+                        status_pill(ui, format!("{badge_icon} {badge_txt}"), badge_col, badge_bg);
                     });
                 });
-                ui.label(
-                    RichText::new(vm.role)
-                        .size(13.0)
-                        .color(tokens.text_secondary),
-                );
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(vm.role)
+                            .size(13.0)
+                            .color(tokens.text_secondary),
+                    );
+                });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let start_btn = if !is_running {
-                        egui::Button::new(
-                            RichText::new(tr.vm_up_btn).color(tokens.cta_text).strong(),
-                        )
-                        .fill(tokens.cta_fill)
+                    ui.add_space(4.0);
+                    let start_intent = if !is_running {
+                        BtnIntent::Primary
                     } else {
-                        egui::Button::new(tr.vm_up_btn)
+                        BtnIntent::Secondary
                     };
-                    if ui.add_enabled(!busy && !is_running, start_btn).clicked() {
+                    if ui
+                        .add_enabled(
+                            !busy && !is_running,
+                            styled_button(tr.vm_up_btn, start_intent, BTN_CARD_ACTION, tokens),
+                        )
+                        .clicked()
+                    {
                         self.selected_vm = vm.slug.to_string();
                         self.request_vm_up(vm.slug, ctx);
                     }
                     if ui
-                        .add_enabled(!busy && is_running, egui::Button::new(tr.vm_halt_btn))
+                        .add_enabled(
+                            !busy && is_running,
+                            styled_button(
+                                tr.vm_halt_btn,
+                                BtnIntent::Secondary,
+                                BTN_CARD_ACTION,
+                                tokens,
+                            ),
+                        )
                         .clicked()
                     {
                         self.selected_vm = vm.slug.to_string();
                         self.start_cli_task("halt", vec!["halt".into(), vm.slug.into()], ctx);
                     }
                     if ui
-                        .add_enabled(!busy && is_created, egui::Button::new(tr.vm_compact_btn))
+                        .add_enabled(
+                            !busy && is_created,
+                            styled_button(
+                                tr.vm_compact_btn,
+                                BtnIntent::Secondary,
+                                BTN_CARD_ACTION,
+                                tokens,
+                            ),
+                        )
                         .clicked()
                     {
                         self.selected_vm = vm.slug.to_string();
@@ -1189,8 +1448,11 @@ impl ForgeGuiApp {
                     if ui
                         .add_enabled(
                             !busy && is_created,
-                            egui::Button::new(
-                                RichText::new(tr.vm_destroy_btn).color(tokens.error_fg),
+                            styled_button(
+                                tr.vm_destroy_btn,
+                                BtnIntent::DangerOutline,
+                                BTN_CARD_ACTION,
+                                tokens,
                             ),
                         )
                         .clicked()
@@ -1201,6 +1463,16 @@ impl ForgeGuiApp {
                     }
                 });
             });
+            // Left vertical status accent stripe on each VM card
+            let stripe = Rect::from_min_size(
+                egui::pos2(
+                    card_resp.response.rect.min.x + 1.0,
+                    card_resp.response.rect.min.y + 6.0,
+                ),
+                Vec2::new(4.0, card_resp.response.rect.height() - 12.0),
+            );
+            ui.painter()
+                .rect_filled(stripe, CornerRadius::same(2), badge_col);
             ui.add_space(10.0);
         }
 
@@ -1276,10 +1548,12 @@ impl ForgeGuiApp {
                 if ui
                     .add_enabled(
                         !busy,
-                        egui::Button::new(
-                            RichText::new(tr.vm_ide_btn).strong().color(tokens.cta_text),
-                        )
-                        .fill(tokens.cta_fill),
+                        styled_button(
+                            tr.vm_ide_btn,
+                            BtnIntent::Primary,
+                            BTN_SETTINGS_ACTION,
+                            tokens,
+                        ),
                     )
                     .clicked()
                 {
@@ -1359,14 +1633,25 @@ impl ForgeGuiApp {
                 if resp.changed() {
                     self.refresh_box_archives();
                 }
-                if ui.button(tr.browse_btn).clicked() {
+                if ui
+                    .add(styled_button(
+                        tr.browse_btn,
+                        BtnIntent::Secondary,
+                        BTN_TOOLBAR,
+                        tokens,
+                    ))
+                    .clicked()
+                {
                     let start = PathBuf::from(&self.prefs.box_out_dir);
                     self.folder_picker =
                         Some(FolderPickerState::open(PickerTarget::BoxOut, &start));
                 }
                 let dir_path = PathBuf::from(&self.prefs.box_out_dir);
                 if ui
-                    .add_enabled(dir_path.is_dir(), egui::Button::new("📂"))
+                    .add_enabled(
+                        dir_path.is_dir(),
+                        styled_button("📂", BtnIntent::Secondary, BTN_ICON, tokens),
+                    )
                     .clicked()
                 {
                     open_in_file_manager(&dir_path);
@@ -1418,7 +1703,15 @@ impl ForgeGuiApp {
                     .color(tokens.text_strong),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(tr.refresh_btn).clicked() {
+                    if ui
+                        .add(styled_button(
+                            tr.refresh_btn,
+                            BtnIntent::Secondary,
+                            BTN_TOOLBAR,
+                            tokens,
+                        ))
+                        .clicked()
+                    {
                         self.refresh_box_archives();
                     }
                 });
@@ -1465,8 +1758,11 @@ impl ForgeGuiApp {
                                     if ui
                                         .add_enabled(
                                             !busy,
-                                            egui::Button::new(
-                                                RichText::new(tr.delete_btn).color(tokens.error_fg),
+                                            styled_button(
+                                                tr.delete_btn,
+                                                BtnIntent::DangerOutline,
+                                                BTN_DELETE_ROW,
+                                                tokens,
                                             ),
                                         )
                                         .clicked()
@@ -1483,15 +1779,12 @@ impl ForgeGuiApp {
                                     if ui
                                         .add_enabled(
                                             !busy,
-                                            egui::Button::new(
-                                                RichText::new(format!(
-                                                    "{} → {}",
-                                                    tr.box_install_btn, vm_target
-                                                ))
-                                                .color(tokens.cta_text)
-                                                .strong(),
-                                            )
-                                            .fill(tokens.cta_fill),
+                                            styled_button(
+                                                format!("{} → {}", tr.box_install_btn, vm_target),
+                                                BtnIntent::Primary,
+                                                BTN_ARCHIVE_INSTALL,
+                                                tokens,
+                                            ),
                                         )
                                         .clicked()
                                     {
@@ -1548,8 +1841,11 @@ impl ForgeGuiApp {
                                 if ui
                                     .add_enabled(
                                         !busy,
-                                        egui::Button::new(
-                                            RichText::new(tr.delete_btn).color(tokens.error_fg),
+                                        styled_button(
+                                            tr.delete_btn,
+                                            BtnIntent::DangerOutline,
+                                            BTN_DELETE_ROW,
+                                            tokens,
                                         ),
                                     )
                                     .clicked()
@@ -1725,7 +2021,15 @@ impl ForgeGuiApp {
                         .desired_width(420.0)
                         .font(egui::TextStyle::Monospace),
                 );
-                if ui.button(tr.browse_btn).clicked() {
+                if ui
+                    .add(styled_button(
+                        tr.browse_btn,
+                        BtnIntent::Secondary,
+                        BTN_TOOLBAR,
+                        tokens,
+                    ))
+                    .clicked()
+                {
                     let start = PathBuf::from(&self.prefs.staging_dir);
                     self.folder_picker =
                         Some(FolderPickerState::open(PickerTarget::Staging, &start));
@@ -1735,14 +2039,12 @@ impl ForgeGuiApp {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new(tr.save_defaults_btn)
-                                .color(tokens.cta_text)
-                                .strong(),
-                        )
-                        .fill(tokens.cta_fill),
-                    )
+                    .add(styled_button(
+                        tr.save_defaults_btn,
+                        BtnIntent::Primary,
+                        BTN_SETTINGS_ACTION,
+                        tokens,
+                    ))
                     .clicked()
                 {
                     self.sync_build_options_to_prefs();
@@ -1752,7 +2054,15 @@ impl ForgeGuiApp {
                         self.logs.push("[OK] ~/.dev-forge/config.toml actualizado.");
                     }
                 }
-                if ui.button(tr.reset_defaults_btn).clicked() {
+                if ui
+                    .add(styled_button(
+                        tr.reset_defaults_btn,
+                        BtnIntent::Secondary,
+                        BTN_SETTINGS_ACTION,
+                        tokens,
+                    ))
+                    .clicked()
+                {
                     self.prefs = reset_preferences();
                     self.active_lang = resolve_active_language(&self.prefs);
                     self.refresh_box_archives();
@@ -1774,19 +2084,43 @@ impl ForgeGuiApp {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!busy, egui::Button::new(tr.run_doctor_btn))
+                    .add_enabled(
+                        !busy,
+                        styled_button(
+                            tr.run_doctor_btn,
+                            BtnIntent::Secondary,
+                            BTN_SETTINGS_ACTION,
+                            tokens,
+                        ),
+                    )
                     .clicked()
                 {
                     self.start_cli_task("doctor", vec!["doctor".into()], ctx);
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new(tr.tune_host_btn))
+                    .add_enabled(
+                        !busy,
+                        styled_button(
+                            tr.tune_host_btn,
+                            BtnIntent::Secondary,
+                            BTN_SETTINGS_ACTION,
+                            tokens,
+                        ),
+                    )
                     .clicked()
                 {
                     self.start_cli_task("tune", vec!["tune".into()], ctx);
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new(tr.clean_compiler_cache_btn))
+                    .add_enabled(
+                        !busy,
+                        styled_button(
+                            tr.clean_compiler_cache_btn,
+                            BtnIntent::Secondary,
+                            BTN_SETTINGS_ACTION,
+                            tokens,
+                        ),
+                    )
                     .clicked()
                 {
                     self.start_cli_task("clean-cache", vec!["clean-cache".into()], ctx);
@@ -1826,7 +2160,7 @@ impl ForgeGuiApp {
                     }
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new("dev-forge v1.0.0")
+                            RichText::new(format!("dev-forge v{}", env!("CARGO_PKG_VERSION")))
                                 .strong()
                                 .size(16.0)
                                 .color(tokens.text_strong),
@@ -1934,17 +2268,26 @@ impl ForgeGuiApp {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .button(
-                            RichText::new(tr.confirm_delete_btn)
-                                .strong()
-                                .color(tokens.error_fg),
-                        )
+                        .add(styled_button(
+                            tr.confirm_delete_btn,
+                            BtnIntent::DangerSolid,
+                            BTN_MODAL,
+                            tokens,
+                        ))
                         .clicked()
                     {
                         confirmed = true;
                         close_modal = true;
                     }
-                    if ui.button(tr.cancel_btn).clicked() {
+                    if ui
+                        .add(styled_button(
+                            tr.cancel_btn,
+                            BtnIntent::Secondary,
+                            BTN_MODAL,
+                            tokens,
+                        ))
+                        .clicked()
+                    {
                         close_modal = true;
                     }
                 });

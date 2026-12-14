@@ -380,6 +380,7 @@ pub struct DetectedProject {
     pub name: String,
     pub stack: String,
     pub version: String,
+    pub gui_targets: Vec<String>,
     pub artifacts: Vec<DistArtifact>,
 }
 
@@ -390,6 +391,7 @@ impl DetectedProject {
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "project".to_string());
 
+        let gui_targets = detect_multi_gui_targets(path);
         let has_tauri = path.join("src-tauri").is_dir() || path.join("tauri.conf.json").is_file();
         let has_cargo = path.join("Cargo.toml").is_file();
         let has_pyproject = path.join("pyproject.toml").is_file();
@@ -399,7 +401,13 @@ impl DetectedProject {
 
         let has_egui = has_cargo && !has_tauri && detect_rust_egui_stack(path);
 
-        let stack = if has_cargo && has_tauri {
+        let stack = if !gui_targets.is_empty() {
+            if path.join("dev-forge.toml").is_file() {
+                "Rust Multi-GUI (dev-forge.toml)".to_string()
+            } else {
+                "Rust Multi-GUI".to_string()
+            }
+        } else if has_cargo && has_tauri {
             "Rust + Tauri (Desktop GUI)".to_string()
         } else if has_egui {
             "Rust + egui/eframe (Desktop GUI)".to_string()
@@ -425,9 +433,59 @@ impl DetectedProject {
             name,
             stack,
             version,
+            gui_targets,
             artifacts,
         }
     }
+}
+
+fn detect_multi_gui_targets(path: &Path) -> Vec<String> {
+    let manifest_path = path.join("dev-forge.toml");
+    if manifest_path.is_file() {
+        if let Ok(content) = std::fs::read_to_string(&manifest_path) {
+            if let Ok(val) = toml::from_str::<toml::Value>(&content) {
+                if let Some(gui_tbl) = val
+                    .get("targets")
+                    .and_then(|t| t.get("gui"))
+                    .and_then(|g| g.as_table())
+                {
+                    let mut keys: Vec<String> = gui_tbl.keys().cloned().collect();
+                    let priority = |k: &str| match k {
+                        "tauri" => 0,
+                        "egui" => 1,
+                        "slint" => 2,
+                        _ => 3,
+                    };
+                    keys.sort_by(|a, b| priority(a).cmp(&priority(b)).then_with(|| a.cmp(b)));
+                    if !keys.is_empty() {
+                        return keys;
+                    }
+                }
+            }
+        }
+    }
+
+    if !path.join("Cargo.toml").is_file() {
+        return Vec::new();
+    }
+    let has_tauri = path.join("src-tauri/Cargo.toml").is_file();
+    let has_egui = path.join("src-egui/Cargo.toml").is_file();
+    let has_slint = path.join("src-slint/Cargo.toml").is_file();
+    let count = usize::from(has_tauri) + usize::from(has_egui) + usize::from(has_slint);
+    if count < 2 && !has_slint {
+        return Vec::new();
+    }
+    let mut keys = Vec::new();
+    if has_tauri {
+        keys.push("tauri".to_string());
+    }
+    if has_egui {
+        keys.push("egui".to_string());
+    }
+    if has_slint {
+        keys.push("slint".to_string());
+    }
+    keys
 }
 
 fn detect_rust_egui_stack(path: &Path) -> bool {
