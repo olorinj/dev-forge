@@ -760,7 +760,7 @@ fn build_on_linux(
     let mount_prefix = "sudo sed -i '/tmpfs \\/tmp tmpfs/d' /etc/fstab 2>/dev/null || true; if mountpoint -q /tmp; then sudo umount -l /tmp 2>/dev/null || true; fi; sudo sed -i 's|:/root/\\.cargo/bin||g' /etc/profile.d/*.sh /etc/profile 2>/dev/null || true; sudo mkdir -p /workspace && sudo mount -t vboxsf -o uid=1000,gid=1000,dmode=775,fmode=775 workspace /workspace 2>/dev/null || true; sudo systemctl daemon-reload 2>/dev/null || true; sudo chmod 666 /dev/fuse 2>/dev/null || true; export APPIMAGE_EXTRACT_AND_RUN=1; export NO_STRIP=1; source /etc/profile 2>/dev/null || true; export PATH=$(echo \"/home/vagrant/.cargo/bin:/usr/local/bin:/home/vagrant/.local/bin:$PATH\" | tr ':' '\\n' | grep -v '^/root' | awk '!seen[$0]++' | paste -sd ':' -); if [ -d /forge-cache ]; then export CARGO_HOME=/forge-cache/cargo GOMODCACHE=/forge-cache/go/pkg/mod PIP_CACHE_DIR=/forge-cache/pip GRADLE_USER_HOME=/forge-cache/gradle; mkdir -p /forge-cache/cargo /forge-cache/go/pkg/mod /forge-cache/pip /forge-cache/gradle; fi; ";
 
     let clean_cmd = if args.clean {
-        "rm -rf /tmp/cargo-target/* /tmp/go-cache/* /tmp/build/* 2>/dev/null || true; "
+        "rm -rf /tmp/cargo-target/* /tmp/devforge-target/* /tmp/devforge-frontend-* /tmp/go-cache/* /tmp/build/* 2>/dev/null || true; "
     } else {
         ""
     };
@@ -790,7 +790,10 @@ fn build_on_linux(
 
     let linux_script = if is_test_mode {
         match ptype {
-            ProjectType::Rust | ProjectType::RustTauri | ProjectType::RustEgui(_) => format!(
+            ProjectType::Rust
+            | ProjectType::RustTauri
+            | ProjectType::RustEgui(_)
+            | ProjectType::RustMultiGui(_) => format!(
                 "{}mkdir -p /workspace/dist; \
                 echo '=== [dev-forge : Linux] Compilando suite de testing para {app_name} ==='; \
                 cd /workspace && CARGO_TARGET_DIR=/tmp/cargo-target cargo test --no-run --release; \
@@ -853,6 +856,135 @@ fn build_on_linux(
         }
     } else {
         match ptype {
+            ProjectType::RustMultiGui(details) => {
+                let build_cli =
+                    component == BuildComponent::All || component == BuildComponent::Cli;
+                let build_gui =
+                    component == BuildComponent::All || component == BuildComponent::Gui;
+                let is_single = package == BuildPackage::Single;
+                let target_dir = "/tmp/devforge-target";
+
+                // 1. Verify (or install with --update) linux_apt_deps declared in dev-forge.toml
+                let apt_deps = details.all_linux_apt_deps();
+                let deps_check = if build_gui && !apt_deps.is_empty() {
+                    let pkg_list = apt_deps.join(" ");
+                    if args.update {
+                        format!(
+                            "MISSING_PKGS=''; \
+                            for pkg in {pkg_list}; do \
+                                dpkg -s \"$pkg\" >/dev/null 2>&1 || MISSING_PKGS=\"$MISSING_PKGS $pkg\"; \
+                            done; \
+                            if [ -n \"$MISSING_PKGS\" ]; then \
+                                echo \"[dev-forge : Linux] Instalando dependencias apt declaradas:$MISSING_PKGS\"; \
+                                sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $MISSING_PKGS; \
+                            fi; "
+                        )
+                    } else {
+                        format!(
+                            "MISSING_PKGS=''; \
+                            for pkg in {pkg_list}; do \
+                                dpkg -s \"$pkg\" >/dev/null 2>&1 || MISSING_PKGS=\"$MISSING_PKGS $pkg\"; \
+                            done; \
+                            if [ -n \"$MISSING_PKGS\" ]; then \
+                                echo \"[dev-forge : Linux : AVISO] Faltan paquetes apt en la VM para compilar las GUIs:$MISSING_PKGS\"; \
+                                echo \"[dev-forge : Linux : AVISO] Ejecuta 'dev-forge build --update ...' para instalarlos automaticamente.\"; \
+                            fi; "
+                        )
+                    }
+                } else {
+                    String::new()
+                };
+
+                // 2. CLI target build + SHA-256 capture for anti-collision invariant
+                let cli_step = if let Some(cli) = details.cli.as_ref() {
+                    let cli_bin = &cli.binary;
+                    let cli_manifest = &cli.manifest;
+                    let cli_suffix = &cli.release_suffix_unix;
+                    let canonical_cli_dist =
+                        format!("/workspace/dist/{cli_bin}-linux-amd64{cli_suffix}");
+                    if build_cli {
+                        let cp_canonical = if is_single {
+                            String::new()
+                        } else {
+                            format!("cp '{target_dir}/release/{cli_bin}' '{canonical_cli_dist}'; ")
+                        };
+                        format!(
+                            "echo '=== [dev-forge : Linux] Compilando CLI Rust {cli_bin} ==='; \
+                            cd /workspace && CARGO_TARGET_DIR='{target_dir}' cargo build --manifest-path '/workspace/{cli_manifest}' --release || exit 1; \
+                            if [ -f '{target_dir}/release/{cli_bin}' ]; then \
+                                CLI_HASH=$(sha256sum '{target_dir}/release/{cli_bin}' | awk '{{print $1}}'); \
+                                {cp_canonical}\
+                                cp '{target_dir}/release/{cli_bin}' '/workspace/dist/{cli_bin}-{raw_ver}-linux-amd64{cli_suffix}' 2>/dev/null || true; \
+                                chmod +x '/workspace/dist/{cli_bin}'* 2>/dev/null || true; \
+                            else \
+                                echo '[dev-forge : Linux : ERROR] No se encontro el binario CLI compilado: {target_dir}/release/{cli_bin}'; \
+                                exit 1; \
+                            fi; "
+                        )
+                    } else {
+                        format!(
+                            "CLI_HASH=''; \
+                            if [ -f '{canonical_cli_dist}' ]; then \
+                                CLI_HASH=$(sha256sum '{canonical_cli_dist}' | awk '{{print $1}}'); \
+                            fi; "
+                        )
+                    }
+                } else {
+                    "CLI_HASH=''; ".to_string()
+                };
+
+                // 3. Multi-GUI targets (Tauri, egui, Slint, ...)
+                let mut gui_steps = String::new();
+                if build_gui {
+                    for gui in &details.guis {
+                        let gui_key = &gui.key;
+                        let gui_bin = &gui.binary;
+                        let gui_manifest = &gui.manifest;
+
+                        if let (Some(fe_dir), Some(fe_cmd)) =
+                            (gui.frontend_dir.as_deref(), gui.frontend_build.as_deref())
+                        {
+                            let stage_dir = format!("/tmp/devforge-frontend-{gui_key}");
+                            gui_steps.push_str(&format!(
+                                "echo '=== [dev-forge : Linux] Compilando frontend ({gui_key}) en staging local ==='; \
+                                rm -rf '{stage_dir}' && mkdir -p '{stage_dir}' && \
+                                tar --exclude=dist -cf - -C '/workspace/{fe_dir}' . | tar -xf - -C '{stage_dir}' && \
+                                (cd '{stage_dir}' && \
+                                    if [ ! -d node_modules ]; then \
+                                        npm ci --no-audit --no-fund || npm install --no-audit --no-fund; \
+                                    fi && \
+                                    ({fe_cmd} || (rm -rf node_modules && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund) && {fe_cmd})) \
+                                ) && \
+                                if [ -d '{stage_dir}/dist' ]; then \
+                                    rm -rf '/workspace/{fe_dir}/dist' && mkdir -p '/workspace/{fe_dir}/dist' && \
+                                    cp -a '{stage_dir}/dist/.' '/workspace/{fe_dir}/dist/'; \
+                                fi; "
+                            ));
+                        }
+
+                        gui_steps.push_str(&format!(
+                            "echo '=== [dev-forge : Linux] Compilando GUI {gui_key} ({gui_bin}) ==='; \
+                            cd /workspace && CARGO_TARGET_DIR='{target_dir}' cargo build --manifest-path '/workspace/{gui_manifest}' --release || exit 1; \
+                            if [ ! -f '{target_dir}/release/{gui_bin}' ]; then \
+                                echo '[dev-forge : Linux : ERROR] No se encontro el binario GUI compilado: {target_dir}/release/{gui_bin}'; \
+                                exit 1; \
+                            fi; \
+                            GUI_HASH=$(sha256sum '{target_dir}/release/{gui_bin}' | awk '{{print $1}}'); \
+                            if [ -n \"$CLI_HASH\" ] && [ \"$GUI_HASH\" = \"$CLI_HASH\" ]; then \
+                                echo '[dev-forge : Linux : ERROR FATAL] Colision SHA-256 detectada entre CLI y GUI {gui_bin}. Abortando recoleccion.'; \
+                                exit 1; \
+                            fi; \
+                            cp '{target_dir}/release/{gui_bin}' '/workspace/dist/{gui_bin}' || exit 1; \
+                            chmod +x '/workspace/dist/{gui_bin}'; "
+                        ));
+                    }
+                }
+
+                format!(
+                    "{}export APPIMAGE_EXTRACT_AND_RUN=1; export NO_STRIP=1; mkdir -p /workspace/dist; {}{}{}",
+                    clean_cmd, deps_check, cli_step, gui_steps
+                )
+            }
             ProjectType::RustTauri => {
                 let build_cli = component == BuildComponent::All || component == BuildComponent::Cli;
                 let build_gui = component == BuildComponent::All || component == BuildComponent::Gui;
@@ -1117,7 +1249,10 @@ fn build_on_linux(
 
     let macos_script = if is_test_mode {
         match ptype {
-            ProjectType::Rust | ProjectType::RustTauri | ProjectType::RustEgui(_) => format!(
+            ProjectType::Rust
+            | ProjectType::RustTauri
+            | ProjectType::RustEgui(_)
+            | ProjectType::RustMultiGui(_) => format!(
                 "echo '=== [dev-forge : macOS] Compilando suite de testing macOS para {app_name} ==='; \
                 mkdir -p /workspace/dist; \
                 cd /workspace; \
@@ -1147,7 +1282,10 @@ fn build_on_linux(
         "echo '[dev-forge : macOS : AVISO] Los paquetes GUI nativos de macOS (.app/.dmg) requieren frameworks de Cocoa/WebKit y un entorno de compilación macOS nativo. Compilación GUI omitida.';".to_string()
     } else {
         match ptype {
-            ProjectType::Rust | ProjectType::RustTauri | ProjectType::RustEgui(_) => format!(
+            ProjectType::Rust
+            | ProjectType::RustTauri
+            | ProjectType::RustEgui(_)
+            | ProjectType::RustMultiGui(_) => format!(
                 "echo '=== [dev-forge : macOS] Compilando binarios Darwin Mach-O para {app_name} ==='; \
                 mkdir -p /workspace/dist; \
                 if [ -f /workspace/build/Dockerfile.osxcross ]; then \
@@ -1327,7 +1465,10 @@ fn build_on_windows(
 
     let build_ps = if is_test_mode {
         match ptype {
-            ProjectType::Rust | ProjectType::RustTauri | ProjectType::RustEgui(_) => format!(
+            ProjectType::Rust
+            | ProjectType::RustTauri
+            | ProjectType::RustEgui(_)
+            | ProjectType::RustMultiGui(_) => format!(
                 "{}Set-Location C:\\workspace; $env:CARGO_TARGET_DIR='C:\\target'; \
                 if (-not (Test-Path C:\\workspace\\dist)) {{ New-Item -ItemType Directory -Path C:\\workspace\\dist -Force | Out-Null }}; \
                 Write-Host '=== [dev-forge : Windows] Compilando suite de testing para {app_name} ==='; \
@@ -1361,6 +1502,105 @@ fn build_on_windows(
         }
     } else {
         match ptype {
+            ProjectType::RustMultiGui(details) => {
+                let build_cli =
+                    component == BuildComponent::All || component == BuildComponent::Cli;
+                let build_gui =
+                    component == BuildComponent::All || component == BuildComponent::Gui;
+                let is_single = package == BuildPackage::Single;
+
+                let cli_part = if let Some(cli) = details.cli.as_ref() {
+                    let cli_bin = &cli.binary;
+                    let cli_manifest_win = cli.manifest.replace('/', "\\");
+                    let canonical_cli_dist =
+                        format!("C:\\workspace\\dist\\{cli_bin}-windows-amd64.exe");
+                    if build_cli {
+                        let cp_canonical = if is_single {
+                            String::new()
+                        } else {
+                            format!(
+                                "Copy-Item 'C:\\target\\release\\{cli_bin}.exe' '{canonical_cli_dist}' -Force; "
+                            )
+                        };
+                        format!(
+                            "Write-Host '=== [dev-forge : Windows] Compilando CLI Rust {cli_bin} ===' -ForegroundColor Cyan; \
+                            cargo build --manifest-path 'C:\\workspace\\{cli_manifest_win}' --release; \
+                            if ($LASTEXITCODE -ne 0 -or -not (Test-Path 'C:\\target\\release\\{cli_bin}.exe')) {{ \
+                                Write-Error '[dev-forge : Windows : ERROR] No se encontro C:\\target\\release\\{cli_bin}.exe'; \
+                                exit 1; \
+                            }}; \
+                            $cliHash = (Get-FileHash 'C:\\target\\release\\{cli_bin}.exe' -Algorithm SHA256).Hash; \
+                            {cp_canonical}\
+                            Copy-Item 'C:\\target\\release\\{cli_bin}.exe' 'C:\\workspace\\dist\\{cli_bin}-{raw_ver}-windows-amd64.exe' -Force; "
+                        )
+                    } else {
+                        format!(
+                            "$cliHash = if (Test-Path '{canonical_cli_dist}') {{ (Get-FileHash '{canonical_cli_dist}' -Algorithm SHA256).Hash }} else {{ '' }}; "
+                        )
+                    }
+                } else {
+                    "$cliHash = ''; ".to_string()
+                };
+
+                let mut gui_parts = String::new();
+                if build_gui {
+                    for gui in &details.guis {
+                        let gui_key = &gui.key;
+                        let gui_bin = &gui.binary;
+                        let gui_manifest_win = gui.manifest.replace('/', "\\");
+
+                        if let (Some(fe_dir), Some(fe_cmd)) =
+                            (gui.frontend_dir.as_deref(), gui.frontend_build.as_deref())
+                        {
+                            let fe_dir_win = fe_dir.replace('/', "\\");
+                            gui_parts.push_str(&format!(
+                                "Write-Host '=== [dev-forge : Windows] Compilando frontend ({gui_key}) en staging local ===' -ForegroundColor Cyan; \
+                                $localUi = \"$env:TEMP\\devforge-frontend-{gui_key}\"; \
+                                if (Test-Path $localUi) {{ Remove-Item -Recurse -Force $localUi 2>$null }}; \
+                                New-Item -ItemType Directory -Path $localUi -Force | Out-Null; \
+                                robocopy 'C:\\workspace\\{fe_dir_win}' $localUi /E /XD node_modules dist /NFL /NDL /NJH /NJS /NC /NS | Out-Null; \
+                                Push-Location $localUi; \
+                                if (-not (Test-Path 'node_modules')) {{ npm ci --no-audit --no-fund 2>&1 | Out-Host; if ($LASTEXITCODE -ne 0) {{ npm install --no-audit --no-fund 2>&1 | Out-Host }} }}; \
+                                {fe_cmd} 2>&1 | Out-Host; \
+                                if ($LASTEXITCODE -ne 0) {{ Pop-Location; Write-Error '[dev-forge : Windows : ERROR] Fallo la compilacion del frontend ({gui_key})'; exit 1 }}; \
+                                Pop-Location; \
+                                if (Test-Path \"$localUi\\dist\") {{ \
+                                    if (-not (Test-Path 'C:\\workspace\\{fe_dir_win}\\dist')) {{ New-Item -ItemType Directory -Path 'C:\\workspace\\{fe_dir_win}\\dist' -Force | Out-Null }}; \
+                                    Copy-Item -Path \"$localUi\\dist\\*\" -Destination 'C:\\workspace\\{fe_dir_win}\\dist' -Recurse -Force; \
+                                }}; "
+                            ));
+                        }
+
+                        let tauri_env = if gui_key == "tauri" {
+                            "$env:DISABLE_WINRES = '1'; $env:NO_STRIP = 'true'; "
+                        } else {
+                            ""
+                        };
+
+                        gui_parts.push_str(&format!(
+                            "Write-Host '=== [dev-forge : Windows] Compilando GUI {gui_key} ({gui_bin}) ===' -ForegroundColor Cyan; \
+                            {tauri_env}\
+                            cargo build --manifest-path 'C:\\workspace\\{gui_manifest_win}' --release; \
+                            if ($LASTEXITCODE -ne 0 -or -not (Test-Path 'C:\\target\\release\\{gui_bin}.exe')) {{ \
+                                Write-Error '[dev-forge : Windows : ERROR] No se encontro C:\\target\\release\\{gui_bin}.exe'; \
+                                exit 1; \
+                            }}; \
+                            $guiHash = (Get-FileHash 'C:\\target\\release\\{gui_bin}.exe' -Algorithm SHA256).Hash; \
+                            if ($cliHash -and ($guiHash -eq $cliHash)) {{ \
+                                Write-Error '[dev-forge : Windows : ERROR FATAL] Colision SHA-256 detectada entre CLI y GUI {gui_bin}. Abortando recoleccion.'; \
+                                exit 1; \
+                            }}; \
+                            Copy-Item 'C:\\target\\release\\{gui_bin}.exe' 'C:\\workspace\\dist\\{gui_bin}.exe' -Force; "
+                        ));
+                    }
+                }
+
+                format!(
+                    "{}Set-Location C:\\workspace; $env:CARGO_TARGET_DIR='C:\\target'; \
+                    if (-not (Test-Path C:\\workspace\\dist)) {{ New-Item -ItemType Directory -Path C:\\workspace\\dist -Force | Out-Null }}; {}{}",
+                    init_prefix, cli_part, gui_parts
+                )
+            }
             ProjectType::RustTauri => {
                 let build_cli =
                     component == BuildComponent::All || component == BuildComponent::Cli;

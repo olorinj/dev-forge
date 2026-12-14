@@ -1,3 +1,5 @@
+use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +38,50 @@ pub struct EguiProjectDetails {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliTargetSpec {
+    pub manifest: String,
+    pub binary: String,
+    pub release_suffix_unix: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuiTargetSpec {
+    pub key: String,
+    pub manifest: String,
+    pub binary: String,
+    pub frontend_dir: Option<String>,
+    pub frontend_build: Option<String>,
+    pub linux_apt_deps: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MultiGuiProjectDetails {
+    pub name: String,
+    pub version: Option<String>,
+    pub cli: Option<CliTargetSpec>,
+    pub guis: Vec<GuiTargetSpec>,
+    pub from_manifest: bool,
+}
+
+impl MultiGuiProjectDetails {
+    /// Returns deduplicated, validated `linux_apt_deps` across all GUI targets.
+    pub fn all_linux_apt_deps(&self) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for gui in &self.guis {
+            for pkg in &gui.linux_apt_deps {
+                if is_safe_apt_pkg(pkg) && seen.insert(pkg.clone()) {
+                    out.push(pkg.clone());
+                }
+            }
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectType {
+    RustMultiGui(MultiGuiProjectDetails),
     RustTauri,
     RustEgui(EguiProjectDetails),
     Rust,
@@ -51,6 +96,15 @@ pub enum ProjectType {
 impl std::fmt::Display for ProjectType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::RustMultiGui(d) => {
+                let labels: Vec<&str> = d.guis.iter().map(|g| g.key.as_str()).collect();
+                let src = if d.from_manifest {
+                    "dev-forge.toml"
+                } else {
+                    "auto"
+                };
+                write!(f, "Rust Multi-GUI ({}, [{}])", src, labels.join(", "))
+            }
             Self::RustTauri => write!(f, "Rust + Tauri (Desktop GUI)"),
             Self::RustEgui(d) => {
                 if d.is_workspace {
@@ -86,6 +140,11 @@ impl std::fmt::Display for ProjectType {
 }
 
 pub fn detect_project_type(path: &Path) -> ProjectType {
+    // 0. Declarative dev-forge.toml manifest or multi-GUI Rust layout
+    if let Some(multi) = detect_rust_multi_gui(path) {
+        return ProjectType::RustMultiGui(multi);
+    }
+
     // 1. Rust / Tauri / egui
     if path.join("Cargo.toml").is_file() {
         if path.join("src-tauri").is_dir()
@@ -130,6 +189,278 @@ pub fn detect_project_type(path: &Path) -> ProjectType {
     }
 
     ProjectType::Generic
+}
+
+fn is_safe_rel_path(s: &str) -> bool {
+    let s = s.trim();
+    if s.is_empty() || s.starts_with('/') || s.starts_with('\\') || s.starts_with('-') {
+        return false;
+    }
+    if s.split(['/', '\\']).any(|seg| seg == "..") {
+        return false;
+    }
+    s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+}
+
+fn is_safe_bin_name(s: &str) -> bool {
+    let s = s.trim();
+    !s.is_empty()
+        && !s.starts_with('-')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn is_safe_suffix(s: &str) -> bool {
+    s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+pub fn is_safe_apt_pkg(s: &str) -> bool {
+    let mut chars = s.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_lowercase() || first.is_ascii_digit())
+        && chars
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '.' | '-'))
+}
+
+fn is_safe_build_cmd(s: &str) -> bool {
+    let s = s.trim();
+    !s.is_empty()
+        && s.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '.' | '/' | ':' | '=' | '@' | '-')
+        })
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RawForgeManifest {
+    #[serde(default)]
+    project: RawManifestProject,
+    #[serde(default)]
+    targets: RawManifestTargets,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RawManifestProject {
+    name: Option<String>,
+    version: Option<String>,
+    language: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RawManifestTargets {
+    cli: Option<RawCliTarget>,
+    #[serde(default)]
+    gui: BTreeMap<String, RawGuiTarget>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawCliTarget {
+    #[serde(default = "default_root_manifest")]
+    manifest: String,
+    binary: String,
+    #[serde(default = "default_unix_cli_suffix")]
+    release_suffix_unix: String,
+}
+
+fn default_root_manifest() -> String {
+    "Cargo.toml".to_string()
+}
+
+fn default_unix_cli_suffix() -> String {
+    "-cli".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+struct RawGuiTarget {
+    manifest: String,
+    binary: String,
+    frontend_dir: Option<String>,
+    frontend_build: Option<String>,
+    #[serde(default)]
+    linux_apt_deps: Vec<String>,
+}
+
+/// Parses an optional `dev-forge.toml` manifest or falls back to directory auto-discovery
+/// (`src-tauri/`, `src-egui/`, `src-slint/`) for multi-GUI Rust projects.
+pub fn detect_rust_multi_gui(path: &Path) -> Option<MultiGuiProjectDetails> {
+    let manifest_path = path.join("dev-forge.toml");
+    if manifest_path.is_file() {
+        if let Ok(content) = std::fs::read_to_string(&manifest_path) {
+            if let Ok(raw) = toml::from_str::<RawForgeManifest>(&content) {
+                let lang_ok = raw
+                    .project
+                    .language
+                    .as_deref()
+                    .map(|l| l.eq_ignore_ascii_case("rust"))
+                    .unwrap_or_else(|| path.join("Cargo.toml").is_file());
+
+                if lang_ok && !raw.targets.gui.is_empty() {
+                    let project_name = raw
+                        .project
+                        .name
+                        .filter(|n| is_safe_bin_name(n))
+                        .unwrap_or_else(|| extract_project_name(path));
+
+                    let cli = raw.targets.cli.and_then(|c| {
+                        if is_safe_rel_path(&c.manifest)
+                            && is_safe_bin_name(&c.binary)
+                            && is_safe_suffix(&c.release_suffix_unix)
+                        {
+                            Some(CliTargetSpec {
+                                manifest: c.manifest,
+                                binary: c.binary,
+                                release_suffix_unix: c.release_suffix_unix,
+                            })
+                        } else {
+                            None
+                        }
+                    });
+
+                    // Order canonical GUI keys predictably: tauri, egui, slint, then any custom keys alphabetically.
+                    let priority = |k: &str| match k {
+                        "tauri" => 0,
+                        "egui" => 1,
+                        "slint" => 2,
+                        _ => 3,
+                    };
+                    let mut entries: Vec<(String, RawGuiTarget)> =
+                        raw.targets.gui.into_iter().collect();
+                    entries.sort_by(|(ka, _), (kb, _)| {
+                        priority(ka).cmp(&priority(kb)).then_with(|| ka.cmp(kb))
+                    });
+
+                    let mut guis = Vec::new();
+                    for (key, g) in entries {
+                        if !is_safe_bin_name(&key)
+                            || !is_safe_rel_path(&g.manifest)
+                            || !is_safe_bin_name(&g.binary)
+                        {
+                            continue;
+                        }
+                        let frontend_dir = g.frontend_dir.filter(|d| is_safe_rel_path(d));
+                        let frontend_build = g.frontend_build.filter(|c| is_safe_build_cmd(c));
+                        let linux_apt_deps = g
+                            .linux_apt_deps
+                            .into_iter()
+                            .filter(|p| is_safe_apt_pkg(p))
+                            .collect();
+                        guis.push(GuiTargetSpec {
+                            key,
+                            manifest: g.manifest,
+                            binary: g.binary,
+                            frontend_dir,
+                            frontend_build,
+                            linux_apt_deps,
+                        });
+                    }
+
+                    if !guis.is_empty() {
+                        return Some(MultiGuiProjectDetails {
+                            name: project_name,
+                            version: raw.project.version,
+                            cli,
+                            guis,
+                            from_manifest: true,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback auto-discovery when `dev-forge.toml` is absent:
+    // Activate if `src-slint/` is present OR at least 2 of (`src-tauri/`, `src-egui/`, `src-slint/`) exist.
+    if !path.join("Cargo.toml").is_file() {
+        return None;
+    }
+
+    let has_tauri = path.join("src-tauri/Cargo.toml").is_file();
+    let has_egui = path.join("src-egui/Cargo.toml").is_file();
+    let has_slint = path.join("src-slint/Cargo.toml").is_file();
+    let count = usize::from(has_tauri) + usize::from(has_egui) + usize::from(has_slint);
+    if count < 2 && !has_slint {
+        return None;
+    }
+
+    let project_name = extract_project_name(path);
+    let cli = if path.join("src/main.rs").is_file() {
+        Some(CliTargetSpec {
+            manifest: "Cargo.toml".to_string(),
+            binary: project_name.clone(),
+            release_suffix_unix: "-cli".to_string(),
+        })
+    } else {
+        None
+    };
+
+    let mut guis = Vec::new();
+    if has_tauri {
+        let frontend_dir = if path.join("ui/package.json").is_file() {
+            Some("ui".to_string())
+        } else if path.join("frontend/package.json").is_file() {
+            Some("frontend".to_string())
+        } else {
+            None
+        };
+        let frontend_build = frontend_dir.as_ref().map(|_| "npm run build".to_string());
+        guis.push(GuiTargetSpec {
+            key: "tauri".to_string(),
+            manifest: "src-tauri/Cargo.toml".to_string(),
+            binary: extract_project_name(&path.join("src-tauri")),
+            frontend_dir,
+            frontend_build,
+            linux_apt_deps: vec![
+                "libwebkit2gtk-4.1-dev".to_string(),
+                "libgtk-3-dev".to_string(),
+                "libayatana-appindicator3-dev".to_string(),
+                "librsvg2-dev".to_string(),
+                "libssl-dev".to_string(),
+                "pkg-config".to_string(),
+            ],
+        });
+    }
+    if has_egui {
+        guis.push(GuiTargetSpec {
+            key: "egui".to_string(),
+            manifest: "src-egui/Cargo.toml".to_string(),
+            binary: extract_project_name(&path.join("src-egui")),
+            frontend_dir: None,
+            frontend_build: None,
+            linux_apt_deps: vec![
+                "libxkbcommon-dev".to_string(),
+                "libwayland-dev".to_string(),
+                "libgl1-mesa-dev".to_string(),
+                "pkg-config".to_string(),
+            ],
+        });
+    }
+    if has_slint {
+        guis.push(GuiTargetSpec {
+            key: "slint".to_string(),
+            manifest: "src-slint/Cargo.toml".to_string(),
+            binary: extract_project_name(&path.join("src-slint")),
+            frontend_dir: None,
+            frontend_build: None,
+            linux_apt_deps: vec![
+                "libfontconfig1-dev".to_string(),
+                "libxkbcommon-dev".to_string(),
+                "libwayland-dev".to_string(),
+                "libgl1-mesa-dev".to_string(),
+                "pkg-config".to_string(),
+            ],
+        });
+    }
+
+    Some(MultiGuiProjectDetails {
+        name: project_name,
+        version: None,
+        cli,
+        guis,
+        from_manifest: false,
+    })
 }
 
 fn has_egui_dep(val: &toml::Value) -> bool {
@@ -824,5 +1155,116 @@ mod tests {
         )
         .unwrap();
         assert_eq!(extract_project_name(tmp_pkg.path()), "web-app");
+    }
+
+    #[test]
+    fn test_detect_rust_multi_gui_from_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(
+            tmp.path().join("Cargo.toml"),
+            "[package]\nname = \"lexishield\"\nversion = \"3.1.0\"\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.path().join("dev-forge.toml"),
+            r#"
+[project]
+name = "lexishield"
+version = "3.1.0"
+language = "rust"
+
+[targets.cli]
+manifest = "Cargo.toml"
+binary = "lexishield"
+release_suffix_unix = "-cli"
+
+[targets.gui.tauri]
+manifest = "src-tauri/Cargo.toml"
+binary = "lexishield-tauri"
+frontend_dir = "ui"
+frontend_build = "npm run build"
+linux_apt_deps = ["libwebkit2gtk-4.1-dev", "pkg-config", "evil;rm -rf /"]
+
+[targets.gui.egui]
+manifest = "src-egui/Cargo.toml"
+binary = "lexishield-egui"
+linux_apt_deps = ["libxkbcommon-dev", "pkg-config"]
+
+[targets.gui.slint]
+manifest = "src-slint/Cargo.toml"
+binary = "lexishield-slint"
+linux_apt_deps = ["libfontconfig1-dev", "libgl1-mesa-dev"]
+"#,
+        )
+        .unwrap();
+
+        match detect_project_type(tmp.path()) {
+            ProjectType::RustMultiGui(d) => {
+                assert!(d.from_manifest);
+                assert_eq!(d.name, "lexishield");
+                assert_eq!(d.version.as_deref(), Some("3.1.0"));
+                let cli = d.cli.as_ref().unwrap();
+                assert_eq!(cli.binary, "lexishield");
+                assert_eq!(cli.release_suffix_unix, "-cli");
+                let keys: Vec<&str> = d.guis.iter().map(|g| g.key.as_str()).collect();
+                assert_eq!(keys, vec!["tauri", "egui", "slint"]);
+                assert_eq!(d.guis[0].frontend_dir.as_deref(), Some("ui"));
+                assert_eq!(d.guis[0].frontend_build.as_deref(), Some("npm run build"));
+                // Unsafe apt package name must be filtered out and duplicates deduplicated
+                let deps = d.all_linux_apt_deps();
+                assert_eq!(
+                    deps,
+                    vec![
+                        "libwebkit2gtk-4.1-dev",
+                        "pkg-config",
+                        "libxkbcommon-dev",
+                        "libfontconfig1-dev",
+                        "libgl1-mesa-dev",
+                    ]
+                );
+            }
+            other => panic!("Expected RustMultiGui, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_detect_rust_multi_gui_fallback_dirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join("src")).unwrap();
+        fs::write(tmp.path().join("src/main.rs"), "fn main() {}").unwrap();
+        fs::write(
+            tmp.path().join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"1.0.0\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(tmp.path().join("src-tauri")).unwrap();
+        fs::write(
+            tmp.path().join("src-tauri/Cargo.toml"),
+            "[package]\nname = \"demo-tauri\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(tmp.path().join("src-egui")).unwrap();
+        fs::write(
+            tmp.path().join("src-egui/Cargo.toml"),
+            "[package]\nname = \"demo-egui\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(tmp.path().join("src-slint")).unwrap();
+        fs::write(
+            tmp.path().join("src-slint/Cargo.toml"),
+            "[package]\nname = \"demo-slint\"\n",
+        )
+        .unwrap();
+
+        match detect_project_type(tmp.path()) {
+            ProjectType::RustMultiGui(d) => {
+                assert!(!d.from_manifest);
+                assert_eq!(d.guis.len(), 3);
+                assert_eq!(d.guis[0].binary, "demo-tauri");
+                assert_eq!(d.guis[1].binary, "demo-egui");
+                assert_eq!(d.guis[2].binary, "demo-slint");
+            }
+            other => panic!("Expected RustMultiGui fallback, got {:?}", other),
+        }
     }
 }

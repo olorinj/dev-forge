@@ -183,7 +183,7 @@
           - libwebkit2gtk-4.1-dev
           - libayatana-appindicator3-dev
           - librsvg2-dev
-          # Dependencias nativas para Rust egui/eframe (X11, Wayland, OpenGL, Clipboard)
+          # Dependencias nativas para Rust egui/eframe y Slint (X11, Wayland, OpenGL, Fontconfig, Clipboard)
           - libxkbcommon-dev
           - libwayland-dev
           - libxcb-render0-dev

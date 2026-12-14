@@ -10,7 +10,9 @@ echo "=== [dev-forge : Linux] 00-base: Instalando paquetes esenciales y bibliote
 apt-get install -y --no-install-recommends \
   curl wget git cmake ninja-build build-essential pkg-config libssl-dev ca-certificates gnupg \
   dos2unix jq unzip patchelf file rpm libfuse2 fuse3 libfuse3-3 mold clang lld \
-  libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libglib2.0-dev
+  libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libglib2.0-dev \
+  libfontconfig1-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev \
+  libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 
 # Asegurar soporte FUSE para AppImages y carpetas compartidas VirtualBox
 modprobe vboxsf 2>/dev/null || true
