@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.7] - 2026-12-14
+
+### Fixed
+- **Montaje automático de `/workspace` al abrir VS Code Remote (`dev-forge ide`)**:
+  - `dev-forge ide` monta ahora automáticamente la carpeta `--project` (o el directorio actual) en `/workspace` dentro de `forge-linux`/`forge-runner` mediante *transient shared folder* de VirtualBox (`VBoxManage`) antes de lanzar VS Code, creando `/workspace` como fallback si el montaje fallara para evitar el error `ENOENT: no such file or directory, scandir '/workspace'`.
+
 ## [3.0.6] - 2026-12-14
 
 ### Added
