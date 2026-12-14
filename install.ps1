@@ -65,16 +65,28 @@ if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "Cargo.toml")) -and (Test-P
     }
 }
 
+function Download-File ($Url, $Dest) {
+    $CurlCmd = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($CurlCmd) {
+        & $CurlCmd.Source -fsSL --retry 3 --retry-delay 2 -o $Dest $Url
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $Dest) -and ((Get-Item $Dest).Length -gt 0)) {
+            return
+        }
+        Remove-Item -Path $Dest -Force -ErrorAction SilentlyContinue
+    }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $Url -OutFile $Dest -UseBasicParsing
+}
+
 if (-not $InstalledFromLocal) {
     $Repo = if ($env:FORGE_REPO) { $env:FORGE_REPO } else { "olorinj/dev-forge" }
     Log-Info "Downloading prebuilt native binaries from $Repo..."
     $BaseUrl = "https://github.com/$Repo/releases/latest/download"
     try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri "$BaseUrl/dev-forge-windows-x86_64.exe" -OutFile $TargetShimExe -UseBasicParsing
-        Invoke-WebRequest -Uri "$BaseUrl/dev-forge-cli-windows-x86_64.exe" -OutFile $TargetCliExe -UseBasicParsing
+        Download-File "$BaseUrl/dev-forge-windows-x86_64.exe" $TargetShimExe
+        Download-File "$BaseUrl/dev-forge-cli-windows-x86_64.exe" $TargetCliExe
         try {
-            Invoke-WebRequest -Uri "$BaseUrl/dev-forge-gui-windows-x86_64.exe" -OutFile $TargetGuiExe -UseBasicParsing
+            Download-File "$BaseUrl/dev-forge-gui-windows-x86_64.exe" $TargetGuiExe
         } catch {
             Log-Warn "Could not download dev-forge-gui-windows-x86_64.exe (optional)."
         }
