@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   # 1. Job Principal: Compilación de CLI y Shim por defecto (Sin dependencias GUI)
@@ -88,6 +90,15 @@ jobs:
             $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
             "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii
           }
+
+      - name: Attest CLI build provenance (GitHub Sigstore)
+        if: startsWith(github.ref, 'refs/tags/')
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ matrix.asset_name }}
+            dev-forge-cli-windows-x86_64.exe
 
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v2
@@ -236,6 +247,18 @@ jobs:
           for f in dev-forge-gui-linux-x86_64.deb dev-forge-gui-linux-x86_64.rpm dev-forge-gui-linux-x86_64.AppImage; do
             shasum -a 256 "$f" > "$f.sha256"
           done
+
+      - name: Attest GUI build provenance (GitHub Sigstore)
+        if: startsWith(github.ref, 'refs/tags/')
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ matrix.asset_name }}
+            dev-forge-gui-windows-x86_64.msi
+            dev-forge-gui-linux-x86_64.deb
+            dev-forge-gui-linux-x86_64.rpm
+            dev-forge-gui-linux-x86_64.AppImage
 
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v2
