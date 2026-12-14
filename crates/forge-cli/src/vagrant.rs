@@ -293,7 +293,9 @@ fn is_vagrant_box_installed(box_tag: &str) -> bool {
     false
 }
 
-fn ensure_machine_box_installed(machine: &str) -> Result<()> {
+fn ensure_machine_box_installed(machine: &str, box_source: &str) -> Result<()> {
+    use std::io::{self, IsTerminal, Write};
+
     let (normalized, canonical_tag) = match machine {
         "linux" | "forge-linux" => ("forge-linux", "olorinj/dev-forge-linux"),
         "windows" | "forge-windows" => ("forge-windows", "olorinj/dev-forge-windows"),
@@ -305,8 +307,57 @@ fn ensure_machine_box_installed(machine: &str) -> Result<()> {
         return Ok(());
     }
 
+    let resolved_choice = match box_source.to_lowercase().as_str() {
+        "github" | "download" => "github",
+        "build" | "local" | "create" => "build",
+        _ => {
+            if io::stdin().is_terminal() {
+                println!();
+                log_warn(&format!(
+                    "La box '{}' no esta instalada en Vagrant.",
+                    canonical_tag.cyan().bold()
+                ));
+                println!(
+                    "  [1] Descargar box precompilada desde GitHub Releases (rapido, recomendado)"
+                );
+                println!("  [2] Crear y aprovisionar la VM localmente desde cero (mas lento)");
+                print!("Elige una opcion [1/2] (por defecto 1): ");
+                let _ = io::stdout().flush();
+                let mut input = String::new();
+                let _ = io::stdin().read_line(&mut input);
+                if input.trim() == "2" {
+                    "build"
+                } else {
+                    "github"
+                }
+            } else {
+                log_info(&format!(
+                    "La box '{}' no esta instalada en Vagrant (modo no interactivo: descargando desde GitHub Releases)...",
+                    canonical_tag.cyan().bold()
+                ));
+                "github"
+            }
+        }
+    };
+
+    if resolved_choice == "build" {
+        let forge_dir = get_forge_dir();
+        if !forge_dir.join("provision").is_dir() {
+            anyhow::bail!(
+                "Para crear y aprovisionar '{}' localmente desde cero se necesita el directorio 'provision/' del repositorio git de dev-forge.\n\
+                 Clona el repositorio (git clone https://github.com/olorinj/dev-forge.git) o usa '--box-source github' para descargar la box precompilada.",
+                normalized
+            );
+        }
+        log_info(&format!(
+            "Creando y aprovisionando '{}' localmente desde la box base upstream...",
+            normalized.cyan().bold()
+        ));
+        return Ok(());
+    }
+
     log_info(&format!(
-        "La box '{}' no esta instalada en Vagrant. Descargando automaticamente desde GitHub Releases (v1.0.0)...",
+        "Descargando box '{}' desde GitHub Releases (v1.0.0)...",
         canonical_tag.cyan().bold()
     ));
     let repo = crate::box_mgr::resolve_target_repo(None)?;
@@ -315,8 +366,12 @@ fn ensure_machine_box_installed(machine: &str) -> Result<()> {
 }
 
 pub fn cmd_up(machine: &str, provision: bool) -> Result<()> {
+    cmd_up_with_source(machine, provision, "ask")
+}
+
+pub fn cmd_up_with_source(machine: &str, provision: bool, box_source: &str) -> Result<()> {
     crate::config::load_host_profile()?;
-    ensure_machine_box_installed(machine)?;
+    ensure_machine_box_installed(machine, box_source)?;
     ensure_mutual_exclusion(machine)?;
     let mut args = vec!["up", machine];
     if provision {

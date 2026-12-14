@@ -31,6 +31,10 @@ pub enum Commands {
         /// Force re-provisioning on boot
         #[arg(long)]
         provision: bool,
+
+        /// Source when base box is not yet installed: 'ask', 'github', or 'build'
+        #[arg(long, default_value = "ask")]
+        box_source: String,
     },
 
     /// Gracefully stop virtual machines to release host memory

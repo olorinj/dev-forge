@@ -138,8 +138,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Commands::Status => {
             vagrant::cmd_status()?;
         }
-        Commands::Up { machine, provision } => {
-            vagrant::cmd_up(&machine, provision)?;
+        Commands::Up {
+            machine,
+            provision,
+            box_source,
+        } => {
+            vagrant::cmd_up_with_source(&machine, provision, &box_source)?;
         }
         Commands::Halt { machine, force } => {
             vagrant::cmd_halt(machine.as_deref(), force)?;
