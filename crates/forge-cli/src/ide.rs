@@ -51,6 +51,7 @@ pub fn run_ide(args: &IdeArgs) -> Result<()> {
     let workspace_path = args.project.clone().unwrap_or_else(|| PathBuf::from("."));
     if workspace_path.is_dir() {
         inject_vscode_profile(&workspace_path, args.profile)?;
+        mount_workspace_for_ide(machine, &workspace_path, &forge_dir);
     }
 
     // 5. Launch VS Code Remote-SSH or print connection details
@@ -122,6 +123,90 @@ fn parse_ssh_config(raw: &str) -> Result<(String, String, String, String)> {
     }
 
     Ok((hostname, port, user, key_path))
+}
+
+fn find_vboxmanage_binary() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Ok(path_var) = std::env::var("PATH") {
+            for dir in std::env::split_paths(&path_var) {
+                let cand = dir.join("VBoxManage.exe");
+                if cand.is_file() {
+                    return cand;
+                }
+            }
+        }
+        if let Ok(msi_path) = std::env::var("VBOX_MSI_INSTALL_PATH") {
+            let cand = PathBuf::from(msi_path).join("VBoxManage.exe");
+            if cand.is_file() {
+                return cand;
+            }
+        }
+        for fixed in [
+            r"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe",
+            r"C:\Program Files (x86)\Oracle\VirtualBox\VBoxManage.exe",
+        ] {
+            let cand = PathBuf::from(fixed);
+            if cand.is_file() {
+                return cand;
+            }
+        }
+    }
+    PathBuf::from("VBoxManage")
+}
+
+fn mount_workspace_for_ide(machine: &str, host_path: &Path, forge_dir: &Path) {
+    let vbox_name = match machine {
+        "forge-linux" | "linux" => "FORGE-LINUX",
+        "forge-runner" | "runner" => "FORGE-RUNNER",
+        _ => return,
+    };
+
+    let canonical = host_path
+        .canonicalize()
+        .unwrap_or_else(|_| host_path.to_path_buf());
+    let host_str = canonical.to_string_lossy().to_string();
+    let clean_host_path = host_str.strip_prefix(r"\\?\").unwrap_or(&host_str);
+
+    let vbox = find_vboxmanage_binary();
+    let _ = Command::new(&vbox)
+        .args([
+            "sharedfolder",
+            "remove",
+            vbox_name,
+            "--name",
+            "workspace",
+            "--transient",
+        ])
+        .output();
+
+    let add_ok = Command::new(&vbox)
+        .args([
+            "sharedfolder",
+            "add",
+            vbox_name,
+            "--name",
+            "workspace",
+            "--hostpath",
+            clean_host_path,
+            "--transient",
+        ])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+
+    let guest_cmd = if add_ok {
+        "sudo mkdir -p /workspace && (sudo umount /workspace 2>/dev/null || true) && (sudo mount -t vboxsf -o uid=1000,gid=1000,dmode=775,fmode=775 workspace /workspace || sudo chown -R vagrant:vagrant /workspace)"
+    } else {
+        "sudo mkdir -p /workspace && sudo chown -R vagrant:vagrant /workspace"
+    };
+
+    let _ = Command::new("vagrant")
+        .args(["ssh", machine, "-c", guest_cmd])
+        .current_dir(forge_dir)
+        .env("VAGRANT_CWD", forge_dir)
+        .env("VAGRANT_DOTFILE_PATH", forge_dir.join(".vagrant"))
+        .output();
 }
 
 fn find_vscode_executable() -> Option<PathBuf> {
