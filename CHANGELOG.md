@@ -5,13 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.0.7] - 2026-12-14
-
-### Fixed
-- **Montaje automático de `/workspace` al abrir VS Code Remote (`dev-forge ide`)**:
-  - `dev-forge ide` monta ahora automáticamente la carpeta `--project` (o el directorio actual) en `/workspace` dentro de `forge-linux`/`forge-runner` mediante *transient shared folder* de VirtualBox (`VBoxManage`) antes de lanzar VS Code, creando `/workspace` como fallback si el montaje fallara para evitar el error `ENOENT: no such file or directory, scandir '/workspace'`.
-
-## [3.0.6] - 2026-12-14
+## [3.0.3] - 2026-12-14
 
 ### Added
 - **Soporte nativo de proyectos GUI Rust `egui` / `eframe` (Linux y Windows)**:
@@ -21,48 +15,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Selección explícita del origen de la box al arrancar una VM (CLI y GUI)**:
   - **CLI (`dev-forge up <vm> [--box-source ask|github|build]`)**: si la box canónica (`olorinj/dev-forge-*`) aún no está instalada en Vagrant y hay terminal interactiva, pregunta al usuario si desea descargar la box precompilada desde GitHub Releases (`[1]`, recomendado) o crear y aprovisionar la VM localmente desde cero (`[2]`).
   - **GUI (`dev-forge-gui`)**: al pulsar **Arrancar VM** cuando la box no aparece instalada en Vagrant, muestra un diálogo modal (traducido a `es`, `en`, `zh`, `de` y `fr`) con las opciones **Descargar desde GitHub (Recomendado)**, **Crear / aprovisionar localmente** y **Cancelar**.
-
-### Fixed
-- **Resolución de VS Code (`code.cmd`) y VirtualBox (`VBoxManage.exe`) en Windows**:
-  - `dev-forge ide` resuelve ahora `code.cmd` / `code-insiders.cmd` en `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\` y `C:\Program Files\Microsoft VS Code\bin\` en Windows.
-  - `dev-forge-gui` resuelve `VBoxManage.exe` en `%VBOX_MSI_INSTALL_PATH%` y `C:\Program Files\Oracle\VirtualBox\VBoxManage.exe`, mostrando correctamente el estado real de las VMs en ejecución.
-- **Limpieza de barra duplicada y CRUD completo de VMs y Boxes en CLI y GUI**:
-  - Eliminada la duplicación de controles de máquina en la barra secundaria de **Máquinas** (dejando **Detener todas** y **Refrescar**).
-  - Añadidos `dev-forge destroy <vm>` y `dev-forge box remove <name>` en CLI, junto con acciones de eliminación de VMs, boxes de Vagrant y archivos `.box` locales con confirmación modal en la GUI.
-- **Arranque standalone sin carpeta `provision/` (`Vagrantfile`)**:
-  - Condicionados los bloques `vm.provision` de `forge-linux`, `forge-windows` y `forge-runner` con `if File.exist?(...)` para que Vagrant no falle validando rutas de aprovisionamiento inexistentes en instalaciones standalone (`~/.dev-forge/runtime/`) al usar boxes precompiladas.
-
-## [3.0.5] - 2026-12-14
-
-### Fixed
-- **Supresión de ventanas de consola emergentes en Windows GUI (`dev-forge-gui`)**:
-  - Aplicado el flag nativo `CREATE_NO_WINDOW` (`0x08000000`) en todos los subprocesos lanzados por la GUI en Windows (`dev-forge-cli`, `VBoxManage`, `vagrant` y `powershell`), evitando que aparezcan ventanas negras al pulsar **Arrancar VM** o refrescar el estado.
-- **Descarga automática de boxes desde GitHub Releases al arrancar una VM (`dev-forge up`)**:
-  - Antes de ejecutar `vagrant up`, `dev-forge-cli` comprueba si la box canónica (`olorinj/dev-forge-linux`, `olorinj/dev-forge-windows` o `olorinj/dev-forge-runner`) está registrada en Vagrant; si falta, la descarga automáticamente desde GitHub Releases (`v1.0.0`) usando `curl.exe --retry 3` en Windows y la registra en Vagrant.
-- **Ejecución 100% standalone sin clonar el repositorio (`Vagrantfile` embebido)**:
-  - `dev-forge-cli` embebe ahora el `Vagrantfile` oficial (`include_str!`) y lo extrae automáticamente en `~/.dev-forge/runtime/Vagrantfile` cuando se instala de forma independiente (vía `install.ps1` o `.msi`).
-
-## [3.0.4] - 2026-12-14
-
-### Fixed
-- **Empaquetado Windows MSI y GUI en `.github/workflows/release.yml`**:
-  - Corregido el error `LGHT0103` (`light.exe` exit code 103) en `cargo-wix` pasando `--target ${{ matrix.target }} --nocapture` y separando el staging de `dev-forge-gui-windows-x86_64.exe` del empaquetado `.msi`.
-- **Descarga robusta en `install.ps1`**:
-  - Uso prioritario de `curl.exe -fsSL --retry 3` (nativo en Windows 10/11) con fallback a `Invoke-WebRequest` para evitar cortes de conexión en PowerShell 5.1 con redirecciones de GitHub Releases.
-
-## [3.0.3] - 2026-12-14
+- **CRUD completo de VMs y Boxes en CLI y GUI**:
+  - Añadidos `dev-forge destroy <vm>` y `dev-forge box remove <name>` en CLI, junto con botones de eliminación con confirmación modal para VMs, boxes de Vagrant y archivos `.box` locales en la GUI.
 
 ### Fixed
 - **Instalador remoto de Windows (`install.ps1` vía `irm ... | iex`)**:
   - Eliminado BOM UTF-8 y caracteres no-ASCII que provocaban error de comando `[Console]::OutputEncoding` en PowerShell 5.1 al ejecutar vía `irm | iex`.
   - Protegido `Split-Path` cuando `$MyInvocation.MyCommand.Path` es `$null` en ejecución remota, así como `$UserPath` nulo.
-  - Si se ejecuta desde clon local sin `cargo`, ahora descarga automáticamente los binarios precompilados desde GitHub Releases en lugar de dejar un `dev-forge.cmd` roto apuntando a un `dev-forge.exe` inexistente.
-  - Los wrappers `.cmd` solo se generan para los ejecutables realmente presentes.
+  - Uso prioritario de `curl.exe -fsSL --retry 3` (nativo en Windows 10/11) con fallback a `Invoke-WebRequest`.
+  - Si se ejecuta desde clon local sin `cargo`, descarga automáticamente los binarios precompilados desde GitHub Releases y solo genera wrappers `.cmd` para ejecutables presentes.
 - **Lanzador shim en Windows (`dev-forge-windows-x86_64.exe`)**:
-  - `forge-shim` ahora también detecta binarios hermanos con nombre de asset de release (p. ej. `dev-forge-gui-windows-x86_64.exe` y `dev-forge-cli-windows-x86_64.exe`) en el mismo directorio, permitiendo lanzar la GUI sin renombrar los archivos descargados.
+  - `forge-shim` ahora también detecta binarios hermanos con nombre de asset de release (`dev-forge-gui-windows-x86_64.exe`, `dev-forge-cli-windows-x86_64.exe`) en el mismo directorio.
+- **Supresión de ventanas de consola emergentes y detección de VirtualBox/VS Code en Windows**:
+  - Aplicado `CREATE_NO_WINDOW` (`0x08000000`) en todos los subprocesos de `dev-forge-gui` en Windows.
+  - `dev-forge ide` resuelve `code.cmd` / `code-insiders.cmd` en Windows y monta automáticamente `--project` (o `.`) en `/workspace` vía VirtualBox *transient shared folder* antes de abrir VS Code.
+  - `dev-forge-gui` resuelve `VBoxManage.exe` en `%VBOX_MSI_INSTALL_PATH%` y `C:\Program Files\Oracle\VirtualBox\VBoxManage.exe`, y elimina la barra de controles duplicada en **Máquinas**.
+- **Ejecución 100% standalone (`Vagrantfile` embebido)**:
+  - `dev-forge-cli` embebe el `Vagrantfile` oficial (`include_str!`) en `~/.dev-forge/runtime/Vagrantfile` con bloques `vm.provision` condicionados a `File.exist?`.
 - **Pipeline de Release CI/CD (`.github/workflows/release.yml`) y empaquetado Windows MSI**:
   - Corregido el error de validación YAML de GitHub Actions al mover `secrets.TRUSTED_SIGNING_ENDPOINT` a `env:` a nivel de job.
-  - Sustituido el runner retirado `macos-13` (que bloqueaba `build-cli` durante 24h) por `macos-latest` y desacoplado `build-gui` de `needs: build-cli` para que la GUI y el instalador `.msi` de Windows se compilen y publiquen en paralelo.
+  - Sustituido el runner retirado `macos-13` por `macos-latest`, desacoplado `build-gui` de `needs: build-cli` y corregido `cargo-wix` (`--target`, WiX Toolset v3 y paso MSI aislado).
   - Corregido el empaquetado `cargo-wix` en Windows (`license = "MIT"`, instalación automática de WiX Toolset v3 si falta, copia del binario a `target/release/` y flag `--package dev-forge-gui`).
 
 ## [3.0.2] - 2026-12-13
