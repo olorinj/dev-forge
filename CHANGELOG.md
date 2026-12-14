@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.5] - 2026-12-14
+
+### Fixed
+- **Supresión de ventanas de consola emergentes en Windows GUI (`dev-forge-gui`)**:
+  - Aplicado el flag nativo `CREATE_NO_WINDOW` (`0x08000000`) en todos los subprocesos lanzados por la GUI en Windows (`dev-forge-cli`, `VBoxManage`, `vagrant` y `powershell`), evitando que aparezcan ventanas negras al pulsar **Arrancar VM** o refrescar el estado.
+- **Descarga automática de boxes desde GitHub Releases al arrancar una VM (`dev-forge up`)**:
+  - Antes de ejecutar `vagrant up`, `dev-forge-cli` comprueba si la box canónica (`olorinj/dev-forge-linux`, `olorinj/dev-forge-windows` o `olorinj/dev-forge-runner`) está registrada en Vagrant; si falta, la descarga automáticamente desde GitHub Releases (`v1.0.0`) usando `curl.exe --retry 3` en Windows y la registra en Vagrant.
+- **Ejecución 100% standalone sin clonar el repositorio (`Vagrantfile` embebido)**:
+  - `dev-forge-cli` embebe ahora el `Vagrantfile` oficial (`include_str!`) y lo extrae automáticamente en `~/.dev-forge/runtime/Vagrantfile` cuando se instala de forma independiente (vía `install.ps1` o `.msi`).
+
 ## [3.0.4] - 2026-12-14
 
 ### Fixed
