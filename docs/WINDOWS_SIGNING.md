@@ -36,3 +36,13 @@ En el siguiente tag `v*`, GitHub Actions firmará automáticamente los `.exe` y 
 2. Solicita una cuenta gratuita en [SignPath Foundation](https://signpath.org/).
 3. Una vez aprobada, sustituye el paso de Trusted Signing por `signpath/github-action-submit-signing-request` apuntando a tu política de firma.
 
+## GitHub Artifact Attestations (Procedencia verificable, sin coste)
+
+> [!NOTE]
+> Las **GitHub Artifact Attestations** (`actions/attest-build-provenance@v2`, ya activas en `.github/workflows/release.yml`) prueban criptográficamente mediante Sigstore que los binarios fueron compilados por GitHub Actions desde este repositorio, pero **Windows Defender SmartScreen no las evalúa** (SmartScreen requiere firma Authenticode de una CA de Microsoft).
+
+Cualquier usuario puede verificar la procedencia de un binario descargado con:
+```bash
+gh attestation verify dev-forge-windows-x86_64.exe --repo olorinj/dev-forge
+```
+

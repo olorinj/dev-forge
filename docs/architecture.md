@@ -7,15 +7,19 @@
 ```mermaid
 flowchart TD
     subgraph Host["Máquina Anfitriona (Host Linux / Windows / macOS)"]
-        User["Usuario / Desarrollador"] --> CLI["CLI: dev-forge build"]
-        CLI --> Detector["Motor de Detección de Lenguajes"]
-        CLI --> VagrantHost["Vagrant Host Engine"]
+        User["Usuario / Desarrollador"] --> Shim["dev-forge (forge-shim)"]
+        Shim -->|"Sin args / GUI"| GUI["dev-forge-gui (egui)"]
+        Shim -->|"Subcomandos / TTY"| CLI["dev-forge-cli (forge-cli)"]
+        GUI -->|"Subproceso CLI"| CLI
+        CLI --> Detector["Motor de Detección (Rust/egui/Tauri/Go/Java/Py/C++/Web)"]
+        CLI --> VBoxFacade["Fachada unificada vbox.rs (OnceLock + timeouts)"]
+        CLI --> VagrantHost["Vagrant Host Engine (Vagrantfile embebido)"]
     end
 
     subgraph Proyectos_Clientes["Proyectos Clientes Externos"]
-        RustP["Rust / Tauri (ej. lexishield)"]
+        RustP["Rust CLI / egui / Tauri"]
         JavaP["Java (Gradle / Maven)"]
-        PyP["Python (Scripts / PyInstaller)"]
+        PyP["Python (Scripts / PyInstaller / Nuitka)"]
         GoP["Go (CLIs / Microservicios)"]
     end
 
@@ -82,10 +86,16 @@ sequenceDiagram
 
 ---
 
-## 3. Principios de aislamiento y seguridad
-1. **Host inmutable**: La máquina host no requiere tener instalados compiladores de Windows, emuladores ni SDKs pesados.
-2. **Cero polución**: Las dependencias temporales y archivos intermedios de compilación se procesan dentro de la VM, manteniendo el proyecto cliente limpio.
-3. **Persistencia de bóveda y agentes**: El enlace simbólico a `.agents` asegura el cumplimiento de las directrices y estándares universales del ecosistema.
+## 3. Workspace de 3 Crates, Runtime Autónomo y Fachada `VBoxManage`
+1. **Arquitectura CLI-First con Shim (`crates/forge-shim`, `crates/forge-cli`, `crates/forge-gui`)**:
+   - `dev-forge` (`forge-shim`) actúa como lanzador nativo ligero: abre la interfaz gráfica `dev-forge-gui` cuando se invoca sin argumentos en sesión gráfica, y delega cualquier subcomando o sesión headless a `dev-forge-cli`.
+2. **Runtime Standalone (`Vagrantfile` embebido)**:
+   - `dev-forge-cli` embebe el `Vagrantfile` canónico en el binario y lo extrae a `~/.dev-forge/runtime/Vagrantfile` con bloques `vm.provision` protegidos por `File.exist?`, permitiendo operar en instalaciones binarias sin el repositorio fuente.
+3. **Fachada Unificada `VBoxManage` (`crates/forge-cli/src/vbox.rs`)**:
+   - Centraliza el descubrimiento multiplataforma (`PATH`, `%VBOX_MSI_INSTALL_PATH%`, `%VBOX_INSTALL_PATH%`, `Program Files`, `/Applications/VirtualBox.app`, `/usr/bin`) con caché `OnceLock`, timeouts anti-deadlock en Linux y comprobación de versión `>= 7`.
+4. **Ciclo de vida CRUD completo e IDE Remoto**:
+   - Comandos `dev-forge destroy`, `dev-forge box remove`, `dev-forge box publish` (con división `< 2 GB` y limpieza automática de `.part*`), carpeta configurable `box_out_dir`, y auto-montaje transitorio de `/workspace` al lanzar `dev-forge ide`.
+5. **Host inmutable y cero polución**: Las dependencias temporales y archivos intermedios de compilación se procesan dentro de la VM, manteniendo el proyecto cliente limpio.
 
 ---
 

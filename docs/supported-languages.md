@@ -5,6 +5,7 @@
 | Ecosistema | Detección Automática | Herramientas en `forge-linux` | Herramientas en `forge-windows` | Destinos de Compilación |
 | :--- | :--- | :--- | :--- | :--- |
 | **Rust** | `Cargo.toml` | Rustup (Stable, Musl, Darwin), Mold, Clang | Rustup MSVC (`x86_64-pc-windows-msvc`), Visual Studio 2022 | Linux x86_64/arm64, Windows .exe, macOS Mach-O |
+| **Rust + egui / eframe (GUI)** | `Cargo.toml` (single-crate o workspace con `eframe`/`egui`) | Rustup, Mold, Clang, cabeceras X11/Wayland/OpenGL (`libxkbcommon-dev`, `libwayland-dev`, `libxcb-*`, `libgl1-mesa-dev`, `libegl1-mesa-dev`, `libfontconfig1-dev`), `cargo-deb`, `cargo-generate-rpm`, `appimagetool` | Rustup MSVC, Visual Studio 2022, WiX Toolset (`cargo-wix`) | Linux binario + `.deb` / `.rpm` / `.AppImage`, Windows `.exe` + `.msi`, macOS Mach-O |
 | **Rust + Tauri (GUI)** | `src-tauri/tauri.conf.json` | WebKit2GTK, GTK3, AppIndicator, Node.js 20, Npm, Cargo, Fuse3 | WebView2, Node.js 20, MSVC, WiX Toolset, InnoSetup | Linux .AppImage / .deb / .rpm, Windows .msi / -setup.exe / .exe, macOS .app / .dmg |
 | **Java** | `build.gradle`, `gradlew`, `pom.xml` | OpenJDK 21 LTS, Gradle | OpenJDK 21 LTS, Gradle Windows | Linux/Windows JARs/Fat-JARs |
 | **Python** | `pyproject.toml`, `requirements.txt` | Python 3.12, UV, Pip, Pipx, PyInstaller, Nuitka | Python 3.12, Pip, PyInstaller, Nuitka, MSVC | Linux ELF / C-compilado, Windows .exe (PyInstaller o Nuitka anti-EDR) |
@@ -16,10 +17,11 @@
 
 ## 1. Ejemplos de invocación
 
-### Proyecto en Rust (o Rust + Tauri)
+### Proyecto en Rust (CLI, `egui`/`eframe` o Tauri)
 ```bash
-dev-forge build -p /home/usuario/DEV/rust/lexishield -t all
+dev-forge build -p /home/usuario/DEV/rust/mi-app -t all
 ```
+En proyectos **Rust `egui`/`eframe`** (tanto *single-crate* como *multi-crate workspace*), `dev-forge` detecta automáticamente el binario GUI, verifica de forma idempotente las cabeceras gráficas en `forge-linux` y, si se selecciona empaquetado (`all` o `bundle`), genera paquetes nativos `.deb`, `.rpm`, `.AppImage` y `.msi` junto al binario ejecutable en `dist/`.
 
 ### Proyecto en Python con Nuitka (mitigación de antivirus y EDR)
 ```bash
