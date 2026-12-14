@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.6] - 2026-12-14
+
+### Added
+- **Selección explícita del origen de la box al arrancar una VM (CLI y GUI)**:
+  - **CLI (`dev-forge up <vm> [--box-source ask|github|build]`)**: si la box canónica (`olorinj/dev-forge-*`) aún no está instalada en Vagrant y hay terminal interactiva, pregunta al usuario si desea descargar la box precompilada desde GitHub Releases (`[1]`, recomendado) o crear y aprovisionar la VM localmente desde cero (`[2]`).
+  - **GUI (`dev-forge-gui`)**: al pulsar **Arrancar VM** cuando la box no aparece instalada en Vagrant, muestra un diálogo modal (traducido a `es`, `en`, `zh`, `de` y `fr`) con las opciones **Descargar desde GitHub (Recomendado)**, **Crear / aprovisionar localmente** y **Cancelar**.
+
 ## [3.0.5] - 2026-12-14
 
 ### Fixed
