@@ -119,6 +119,7 @@ pub struct ForgeGuiApp {
     // Assets & modals
     anvil_texture: Option<TextureHandle>,
     folder_picker: Option<FolderPickerState>,
+    pending_box_source_vm: Option<String>,
     screenshot_harness: Option<ScreenshotHarness>,
 }
 
@@ -182,6 +183,7 @@ impl ForgeGuiApp {
             dock_log_maximized: false,
             anvil_texture,
             folder_picker: None,
+            pending_box_source_vm: None,
             screenshot_harness,
         };
 
@@ -214,6 +216,29 @@ impl ForgeGuiApp {
     fn set_project(&mut self, path: PathBuf) {
         self.recent_projects = save_recent_project(&path);
         self.project = DetectedProject::inspect(&path);
+    }
+
+    fn request_vm_up(&mut self, vm: &str, ctx: &egui::Context) {
+        let canonical = match vm {
+            "forge-linux" | "linux" => Some("olorinj/dev-forge-linux"),
+            "forge-windows" | "windows" => Some("olorinj/dev-forge-windows"),
+            "forge-runner" | "runner" => Some("olorinj/dev-forge-runner"),
+            _ => None,
+        };
+        let is_installed = canonical
+            .map(|tag| {
+                self.env_snapshot
+                    .boxes
+                    .iter()
+                    .any(|b| b.split_whitespace().next() == Some(tag))
+            })
+            .unwrap_or(true);
+
+        if is_installed {
+            self.start_cli_task("up", vec!["up".into(), vm.into()], ctx);
+        } else {
+            self.pending_box_source_vm = Some(vm.to_string());
+        }
     }
 
     fn start_cli_task(&mut self, label: &str, args: Vec<String>, ctx: &egui::Context) {
@@ -622,7 +647,7 @@ impl ForgeGuiApp {
                             .add_enabled(!busy, egui::Button::new(tr.vm_up_btn))
                             .clicked()
                         {
-                            self.start_cli_task("up", vec!["up".into(), vm.clone()], ctx);
+                            self.request_vm_up(&vm, ctx);
                         }
                         if ui
                             .add_enabled(!busy, egui::Button::new(tr.vm_halt_btn))
@@ -1132,7 +1157,7 @@ impl ForgeGuiApp {
                         .clicked()
                     {
                         self.selected_vm = vm.slug.to_string();
-                        self.start_cli_task("up", vec!["up".into(), vm.slug.into()], ctx);
+                        self.request_vm_up(vm.slug, ctx);
                     }
                     if ui
                         .add_enabled(!busy, egui::Button::new(tr.vm_halt_btn))
@@ -1764,6 +1789,62 @@ impl ForgeGuiApp {
         self.help_open = open;
     }
 
+    fn render_box_source_modal(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
+        let Some(vm) = self.pending_box_source_vm.clone() else {
+            return;
+        };
+        let tr = self.active_lang.tr();
+        let mut close_modal = false;
+        let mut chosen_source: Option<&'static str> = None;
+
+        egui::Window::new(format!("{} ({})", tr.box_missing_title, vm))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .fixed_size(egui::vec2(460.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(tr.box_missing_desc)
+                        .size(13.0)
+                        .color(tokens.text_secondary),
+                );
+                ui.add_space(12.0);
+                ui.vertical_centered_justified(|ui| {
+                    if ui
+                        .button(
+                            RichText::new(tr.box_source_github_btn)
+                                .strong()
+                                .color(tokens.accent_fg),
+                        )
+                        .clicked()
+                    {
+                        chosen_source = Some("github");
+                        close_modal = true;
+                    }
+                    ui.add_space(4.0);
+                    if ui.button(tr.box_source_build_btn).clicked() {
+                        chosen_source = Some("build");
+                        close_modal = true;
+                    }
+                    ui.add_space(4.0);
+                    if ui.button(tr.cancel_btn).clicked() {
+                        close_modal = true;
+                    }
+                });
+            });
+
+        if close_modal {
+            self.pending_box_source_vm = None;
+        }
+        if let Some(src) = chosen_source {
+            self.start_cli_task(
+                "up",
+                vec!["up".into(), vm, "--box-source".into(), src.into()],
+                ctx,
+            );
+        }
+    }
+
     fn render_folder_picker_modal(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
         let Some(mut picker) = self.folder_picker.take() else {
             return;
@@ -1912,6 +1993,7 @@ impl eframe::App for ForgeGuiApp {
 
         self.render_contextual_help_modal(ctx, tokens);
         self.render_folder_picker_modal(ctx, tokens);
+        self.render_box_source_modal(ctx, tokens);
     }
 }
 
