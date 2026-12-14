@@ -90,12 +90,23 @@ fn find_binary(name: &str) -> Option<PathBuf> {
         true
     };
 
-    // 1. Mismo directorio que el ejecutable actual
+    // 1. Mismo directorio que el ejecutable actual (nombre canónico o nombre de asset de release)
     if let Some(ref current_exe) = self_exe {
         if let Some(parent) = current_exe.parent() {
-            let candidate = parent.join(format!("{}{}", name, env::consts::EXE_SUFFIX));
-            if is_valid_candidate(&candidate) {
-                return Some(candidate);
+            let mut candidates = vec![format!("{}{}", name, env::consts::EXE_SUFFIX)];
+            if cfg!(target_os = "windows") {
+                candidates.push(format!("{}-windows-x86_64.exe", name));
+            } else if cfg!(target_os = "linux") {
+                candidates.push(format!("{}-linux-x86_64", name));
+            } else if cfg!(target_os = "macos") {
+                candidates.push(format!("{}-macos-arm64", name));
+                candidates.push(format!("{}-macos-x86_64", name));
+            }
+            for filename in candidates {
+                let candidate = parent.join(filename);
+                if is_valid_candidate(&candidate) {
+                    return Some(candidate);
+                }
             }
         }
     }
