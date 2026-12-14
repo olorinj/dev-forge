@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PythonManager {
@@ -27,8 +27,18 @@ pub struct PythonDetails {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EguiProjectDetails {
+    pub gui_package: Option<String>,
+    pub gui_bin: String,
+    pub cli_package: Option<String>,
+    pub cli_bin: Option<String>,
+    pub is_workspace: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectType {
     RustTauri,
+    RustEgui(EguiProjectDetails),
     Rust,
     Python(PythonDetails),
     Java,
@@ -42,6 +52,17 @@ impl std::fmt::Display for ProjectType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::RustTauri => write!(f, "Rust + Tauri (Desktop GUI)"),
+            Self::RustEgui(d) => {
+                if d.is_workspace {
+                    write!(
+                        f,
+                        "Rust + egui/eframe (Workspace Desktop GUI: {})",
+                        d.gui_bin
+                    )
+                } else {
+                    write!(f, "Rust + egui/eframe (Desktop GUI)")
+                }
+            }
             Self::Rust => write!(f, "Rust (Cargo)"),
             Self::Python(details) => {
                 if details.is_multipython {
@@ -65,13 +86,16 @@ impl std::fmt::Display for ProjectType {
 }
 
 pub fn detect_project_type(path: &Path) -> ProjectType {
-    // 1. Rust / Tauri
+    // 1. Rust / Tauri / egui
     if path.join("Cargo.toml").is_file() {
         if path.join("src-tauri").is_dir()
             || path.join("src-tauri/tauri.conf.json").is_file()
             || path.join("tauri.conf.json").is_file()
         {
             return ProjectType::RustTauri;
+        }
+        if let Some(egui_details) = detect_rust_egui(path) {
+            return ProjectType::RustEgui(egui_details);
         }
         return ProjectType::Rust;
     }
@@ -106,6 +130,148 @@ pub fn detect_project_type(path: &Path) -> ProjectType {
     }
 
     ProjectType::Generic
+}
+
+fn has_egui_dep(val: &toml::Value) -> bool {
+    let check_table = |tbl: &toml::map::Map<String, toml::Value>| -> bool {
+        tbl.contains_key("eframe") || tbl.contains_key("egui")
+    };
+    if let Some(deps) = val.get("dependencies").and_then(|v| v.as_table()) {
+        if check_table(deps) {
+            return true;
+        }
+    }
+    if let Some(targets) = val.get("target").and_then(|v| v.as_table()) {
+        for t in targets.values() {
+            if let Some(deps) = t.get("dependencies").and_then(|v| v.as_table()) {
+                if check_table(deps) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn extract_crate_pkg_and_bin(crate_dir: &Path, val: &toml::Value) -> Option<(String, String)> {
+    let pkg_name = val
+        .get("package")
+        .and_then(|p| p.get("name"))
+        .and_then(|n| n.as_str())?
+        .to_string();
+
+    if let Some(bins) = val.get("bin").and_then(|b| b.as_array()) {
+        if let Some(bin_name) = bins
+            .first()
+            .and_then(|b| b.get("name"))
+            .and_then(|n| n.as_str())
+        {
+            return Some((pkg_name, bin_name.to_string()));
+        }
+    }
+
+    if crate_dir.join("src/main.rs").is_file() {
+        return Some((pkg_name.clone(), pkg_name));
+    }
+
+    Some((pkg_name.clone(), pkg_name))
+}
+
+fn expand_workspace_members(root: &Path, val: &toml::Value) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let Some(members) = val
+        .get("workspace")
+        .and_then(|w| w.get("members"))
+        .and_then(|m| m.as_array())
+    else {
+        return dirs;
+    };
+
+    for m in members.iter().filter_map(|v| v.as_str()) {
+        if let Some(prefix) = m.strip_suffix("/*") {
+            let base = root.join(prefix);
+            if let Ok(entries) = std::fs::read_dir(&base) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() && p.join("Cargo.toml").is_file() {
+                        dirs.push(p);
+                    }
+                }
+            }
+        } else {
+            let p = root.join(m);
+            if p.is_dir() && p.join("Cargo.toml").is_file() {
+                dirs.push(p);
+            }
+        }
+    }
+    dirs.sort();
+    dirs
+}
+
+pub fn detect_rust_egui(path: &Path) -> Option<EguiProjectDetails> {
+    let root_toml_str = std::fs::read_to_string(path.join("Cargo.toml")).ok()?;
+    let root_val: toml::Value = toml::from_str(&root_toml_str).ok()?;
+
+    // 1. Single-crate egui/eframe project
+    if has_egui_dep(&root_val) {
+        let (pkg, bin) = extract_crate_pkg_and_bin(path, &root_val)
+            .unwrap_or_else(|| (extract_project_name(path), extract_project_name(path)));
+        return Some(EguiProjectDetails {
+            gui_package: Some(pkg),
+            gui_bin: bin,
+            cli_package: None,
+            cli_bin: None,
+            is_workspace: false,
+        });
+    }
+
+    // 2. Multi-crate Cargo workspace with an egui/eframe GUI member
+    let members = expand_workspace_members(path, &root_val);
+    if members.is_empty() {
+        return None;
+    }
+
+    let mut gui_found: Option<(String, String)> = None;
+    let mut cli_candidates: Vec<(String, String)> = Vec::new();
+
+    for member_dir in members {
+        let Ok(content) = std::fs::read_to_string(member_dir.join("Cargo.toml")) else {
+            continue;
+        };
+        let Ok(val) = toml::from_str::<toml::Value>(&content) else {
+            continue;
+        };
+
+        if has_egui_dep(&val) {
+            if gui_found.is_none() {
+                gui_found = extract_crate_pkg_and_bin(&member_dir, &val);
+            }
+        } else {
+            let has_bin = val.get("bin").and_then(|b| b.as_array()).is_some()
+                || member_dir.join("src/main.rs").is_file();
+            if has_bin {
+                if let Some(pair) = extract_crate_pkg_and_bin(&member_dir, &val) {
+                    cli_candidates.push(pair);
+                }
+            }
+        }
+    }
+
+    let (gui_pkg, gui_bin) = gui_found?;
+    let chosen_cli = cli_candidates
+        .iter()
+        .find(|(pkg, bin)| pkg.ends_with("-cli") || bin.ends_with("-cli"))
+        .or_else(|| cli_candidates.first())
+        .cloned();
+
+    Some(EguiProjectDetails {
+        gui_package: Some(gui_pkg),
+        gui_bin,
+        cli_package: chosen_cli.as_ref().map(|(p, _)| p.clone()),
+        cli_bin: chosen_cli.map(|(_, b)| b),
+        is_workspace: true,
+    })
 }
 
 fn is_python_project(path: &Path) -> bool {
@@ -482,6 +648,66 @@ mod tests {
 
         fs::create_dir_all(tmp.path().join("src-tauri")).unwrap();
         assert_eq!(detect_project_type(tmp.path()), ProjectType::RustTauri);
+    }
+
+    #[test]
+    fn test_detect_rust_egui_single_crate() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join("src")).unwrap();
+        fs::write(tmp.path().join("src/main.rs"), "fn main() {}").unwrap();
+        fs::write(
+            tmp.path().join("Cargo.toml"),
+            "[package]\nname = \"my-egui-app\"\nversion = \"0.1.0\"\n[dependencies]\neframe = \"0.31\"\n",
+        )
+        .unwrap();
+        match detect_project_type(tmp.path()) {
+            ProjectType::RustEgui(d) => {
+                assert!(!d.is_workspace);
+                assert_eq!(d.gui_package.as_deref(), Some("my-egui-app"));
+                assert_eq!(d.gui_bin, "my-egui-app");
+                assert!(d.cli_package.is_none());
+            }
+            other => panic!("Expected RustEgui, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_detect_rust_egui_workspace() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(
+            tmp.path().join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+        )
+        .unwrap();
+
+        let cli_dir = tmp.path().join("crates/app-cli");
+        fs::create_dir_all(cli_dir.join("src")).unwrap();
+        fs::write(cli_dir.join("src/main.rs"), "fn main() {}").unwrap();
+        fs::write(
+            cli_dir.join("Cargo.toml"),
+            "[package]\nname = \"demo-cli\"\nversion = \"1.0.0\"\n",
+        )
+        .unwrap();
+
+        let gui_dir = tmp.path().join("crates/app-gui");
+        fs::create_dir_all(gui_dir.join("src")).unwrap();
+        fs::write(gui_dir.join("src/main.rs"), "fn main() {}").unwrap();
+        fs::write(
+            gui_dir.join("Cargo.toml"),
+            "[package]\nname = \"demo-gui\"\nversion = \"1.0.0\"\n[dependencies]\neframe = \"0.31\"\n",
+        )
+        .unwrap();
+
+        match detect_project_type(tmp.path()) {
+            ProjectType::RustEgui(d) => {
+                assert!(d.is_workspace);
+                assert_eq!(d.gui_package.as_deref(), Some("demo-gui"));
+                assert_eq!(d.gui_bin, "demo-gui");
+                assert_eq!(d.cli_package.as_deref(), Some("demo-cli"));
+                assert_eq!(d.cli_bin.as_deref(), Some("demo-cli"));
+            }
+            other => panic!("Expected RustEgui workspace, got {:?}", other),
+        }
     }
 
     #[test]

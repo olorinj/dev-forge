@@ -406,6 +406,39 @@ pub fn cmd_halt(machine: Option<&str>, force: bool) -> Result<()> {
     Ok(())
 }
 
+pub fn cmd_destroy(machine: &str, auto_yes: bool) -> Result<()> {
+    use std::io::{self, IsTerminal, Write};
+
+    if !auto_yes && io::stdin().is_terminal() {
+        log_warn(&format!(
+            "Se eliminara la maquina virtual '{}' de VirtualBox y Vagrant.",
+            machine
+        ));
+        print!("Confirmar eliminacion? [s/N]: ");
+        let _ = io::stdout().flush();
+        let mut ans = String::new();
+        let _ = io::stdin().read_line(&mut ans);
+        let a = ans.trim().to_lowercase();
+        if a != "s" && a != "si" && a != "y" && a != "yes" {
+            log_info("Operacion cancelada.");
+            return Ok(());
+        }
+    }
+
+    log_info(&format!("Eliminando maquina virtual '{}'...", machine));
+    let success = run_vagrant_streaming(&["destroy", "-f", machine], &[])?;
+    if success {
+        log_ok(&format!(
+            "Maquina virtual '{}' eliminada con exito.",
+            machine
+        ));
+        Ok(())
+    } else {
+        log_err(&format!("No se pudo eliminar la maquina '{}'.", machine));
+        anyhow::bail!("Fallo vagrant destroy")
+    }
+}
+
 pub fn cmd_provision(machine: Option<&str>) -> Result<()> {
     crate::config::load_host_profile()?;
     let mut args = vec!["provision"];
@@ -765,7 +798,7 @@ fn build_on_linux(
 
     let linux_script = if is_test_mode {
         match ptype {
-            ProjectType::Rust | ProjectType::RustTauri => format!(
+            ProjectType::Rust | ProjectType::RustTauri | ProjectType::RustEgui(_) => format!(
                 "{}mkdir -p /workspace/dist; \
                 echo '=== [dev-forge : Linux] Compilando suite de testing para {app_name} ==='; \
                 cd /workspace && CARGO_TARGET_DIR=/tmp/cargo-target cargo test --no-run --release; \
@@ -903,6 +936,114 @@ fn build_on_linux(
                     clean_cmd, cli_step, gui_step, bundle_step
                 )
             }
+            ProjectType::RustEgui(details) => {
+                let build_cli = component == BuildComponent::All || component == BuildComponent::Cli;
+                let build_gui = component == BuildComponent::All || component == BuildComponent::Gui;
+                let is_single = package == BuildPackage::Single;
+                let copy_bundles = package != BuildPackage::Single && package != BuildPackage::Bin;
+                let gui_bin = &details.gui_bin;
+                let gui_pkg_flag = details
+                    .gui_package
+                    .as_deref()
+                    .filter(|_| details.is_workspace)
+                    .map(|p| format!(" -p {}", p))
+                    .unwrap_or_default();
+
+                let deps_check = if build_gui {
+                    "MISSING_PKGS=''; \
+                    for pkg in libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgl1-mesa-dev libegl1-mesa-dev libfontconfig1-dev; do \
+                        dpkg -s \"$pkg\" >/dev/null 2>&1 || MISSING_PKGS=\"$MISSING_PKGS $pkg\"; \
+                    done; \
+                    if [ -n \"$MISSING_PKGS\" ]; then \
+                        echo \"[dev-forge : Linux] Instalando dependencias graficas egui faltantes:$MISSING_PKGS\"; \
+                        sudo apt-get update -qq && sudo apt-get install -y -qq $MISSING_PKGS; \
+                    fi; "
+                } else {
+                    ""
+                };
+
+                let cli_step = if build_cli {
+                    if let (Some(cli_pkg), Some(cli_bin)) =
+                        (details.cli_package.as_deref(), details.cli_bin.as_deref())
+                    {
+                        let cp_canonical = if is_single {
+                            String::new()
+                        } else {
+                            format!(
+                                "cp '/tmp/cargo-target/release/{cli_bin}' '/workspace/dist/{cli_bin}-linux-amd64-cli'; "
+                            )
+                        };
+                        format!(
+                            "echo '=== [dev-forge : Linux] Compilando CLI Rust {cli_bin} ==='; \
+                            cd /workspace && CARGO_TARGET_DIR=/tmp/cargo-target cargo build --release -p {cli_pkg} && \
+                            if [ -f '/tmp/cargo-target/release/{cli_bin}' ]; then \
+                                {cp_canonical}\
+                                cp '/tmp/cargo-target/release/{cli_bin}' '/workspace/dist/{cli_bin}-{raw_ver}-linux-amd64-cli' 2>/dev/null || true; \
+                                chmod +x '/workspace/dist/{cli_bin}'* 2>/dev/null || true; \
+                            fi; "
+                        )
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+
+                let gui_step = if build_gui {
+                    let cp_canonical = if is_single {
+                        String::new()
+                    } else {
+                        format!(
+                            "cp '/tmp/cargo-target/release/{gui_bin}' '/workspace/dist/{gui_bin}-linux-x86_64'; "
+                        )
+                    };
+                    let bundle_part = if copy_bundles {
+                        let deb_pkg_flag = details
+                            .gui_package
+                            .as_deref()
+                            .map(|p| format!(" -p {}", p))
+                            .unwrap_or_default();
+                        format!(
+                            "if command -v cargo-deb >/dev/null 2>&1; then \
+                                CARGO_TARGET_DIR=/tmp/cargo-target cargo deb{deb_pkg_flag} --no-build -o '/workspace/dist/{gui_bin}-{raw_ver}-linux-x86_64.deb' 2>/dev/null || true; \
+                            fi; \
+                            if command -v cargo-generate-rpm >/dev/null 2>&1; then \
+                                CARGO_TARGET_DIR=/tmp/cargo-target cargo generate-rpm -o '/workspace/dist/{gui_bin}-{raw_ver}-linux-x86_64.rpm' 2>/dev/null || true; \
+                            fi; \
+                            if command -v appimagetool >/dev/null 2>&1; then \
+                                rm -rf '/tmp/appdir-{gui_bin}' && mkdir -p '/tmp/appdir-{gui_bin}/usr/bin' && \
+                                cp '/tmp/cargo-target/release/{gui_bin}' '/tmp/appdir-{gui_bin}/usr/bin/{gui_bin}' && \
+                                printf '[Desktop Entry]\\nName={gui_bin}\\nExec={gui_bin}\\nType=Application\\nCategories=Development;\\n' > '/tmp/appdir-{gui_bin}/{gui_bin}.desktop' && \
+                                printf '#!/bin/sh\\nexec \"$(dirname \"$0\")/usr/bin/{gui_bin}\" \"$@\"\\n' > '/tmp/appdir-{gui_bin}/AppRun' && \
+                                chmod +x '/tmp/appdir-{gui_bin}/AppRun' '/tmp/appdir-{gui_bin}/usr/bin/{gui_bin}' && \
+                                APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 appimagetool '/tmp/appdir-{gui_bin}' '/workspace/dist/{gui_bin}-{raw_ver}-linux-x86_64.AppImage' 2>/dev/null || true; \
+                            fi; "
+                        )
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        "echo '=== [dev-forge : Linux] Compilando GUI Rust egui/eframe ({gui_bin}) ==='; \
+                        cd /workspace && CARGO_TARGET_DIR=/tmp/cargo-target cargo build --release{gui_pkg_flag} && \
+                        if [ -f '/tmp/cargo-target/release/{gui_bin}' ]; then \
+                            {cp_canonical}\
+                            cp '/tmp/cargo-target/release/{gui_bin}' '/workspace/dist/{gui_bin}-{raw_ver}-linux-x86_64' 2>/dev/null || true; \
+                            chmod +x '/workspace/dist/{gui_bin}'* 2>/dev/null || true; \
+                            {bundle_part}\
+                        else \
+                            echo '[dev-forge : Linux : ERROR] No se encontro el binario GUI compilado: /tmp/cargo-target/release/{gui_bin}'; \
+                            exit 1; \
+                        fi;"
+                    )
+                } else {
+                    String::new()
+                };
+
+                format!(
+                    "{}mkdir -p /workspace/dist && {}{}{}",
+                    clean_cmd, deps_check, cli_step, gui_step
+                )
+            }
             ProjectType::Rust => {
                 if component == BuildComponent::Gui {
                     format!(
@@ -984,7 +1125,7 @@ fn build_on_linux(
 
     let macos_script = if is_test_mode {
         match ptype {
-            ProjectType::Rust | ProjectType::RustTauri => format!(
+            ProjectType::Rust | ProjectType::RustTauri | ProjectType::RustEgui(_) => format!(
                 "echo '=== [dev-forge : macOS] Compilando suite de testing macOS para {app_name} ==='; \
                 mkdir -p /workspace/dist; \
                 cd /workspace; \
@@ -1014,7 +1155,7 @@ fn build_on_linux(
         "echo '[dev-forge : macOS : AVISO] Los paquetes GUI nativos de macOS (.app/.dmg) requieren frameworks de Cocoa/WebKit y un entorno de compilación macOS nativo. Compilación GUI omitida.';".to_string()
     } else {
         match ptype {
-            ProjectType::Rust | ProjectType::RustTauri => format!(
+            ProjectType::Rust | ProjectType::RustTauri | ProjectType::RustEgui(_) => format!(
                 "echo '=== [dev-forge : macOS] Compilando binarios Darwin Mach-O para {app_name} ==='; \
                 mkdir -p /workspace/dist; \
                 if [ -f /workspace/build/Dockerfile.osxcross ]; then \
@@ -1194,7 +1335,7 @@ fn build_on_windows(
 
     let build_ps = if is_test_mode {
         match ptype {
-            ProjectType::Rust | ProjectType::RustTauri => format!(
+            ProjectType::Rust | ProjectType::RustTauri | ProjectType::RustEgui(_) => format!(
                 "{}Set-Location C:\\workspace; $env:CARGO_TARGET_DIR='C:\\target'; \
                 if (-not (Test-Path C:\\workspace\\dist)) {{ New-Item -ItemType Directory -Path C:\\workspace\\dist -Force | Out-Null }}; \
                 Write-Host '=== [dev-forge : Windows] Compilando suite de testing para {app_name} ==='; \
@@ -1335,6 +1476,90 @@ fn build_on_windows(
                     )
                 } else {
                     "".to_string()
+                };
+
+                format!(
+                    "{}Set-Location C:\\workspace; $env:CARGO_TARGET_DIR='C:\\target'; \
+                    if (-not (Test-Path C:\\workspace\\dist)) {{ New-Item -ItemType Directory -Path C:\\workspace\\dist -Force | Out-Null }}; {}{}",
+                    init_prefix, cli_part, gui_part
+                )
+            }
+            ProjectType::RustEgui(details) => {
+                let build_cli = component == BuildComponent::All || component == BuildComponent::Cli;
+                let build_gui = component == BuildComponent::All || component == BuildComponent::Gui;
+                let is_single = package == BuildPackage::Single;
+                let copy_bundles = package != BuildPackage::Single && package != BuildPackage::Bin;
+                let gui_bin = &details.gui_bin;
+                let gui_pkg_flag = details
+                    .gui_package
+                    .as_deref()
+                    .filter(|_| details.is_workspace)
+                    .map(|p| format!(" -p {}", p))
+                    .unwrap_or_default();
+
+                let cli_part = if build_cli {
+                    if let (Some(cli_pkg), Some(cli_bin)) =
+                        (details.cli_package.as_deref(), details.cli_bin.as_deref())
+                    {
+                        let cp_canonical = if is_single {
+                            String::new()
+                        } else {
+                            format!(
+                                "Copy-Item 'C:\\target\\release\\{cli_bin}.exe' 'C:\\workspace\\dist\\{cli_bin}-windows-amd64.exe' -Force; "
+                            )
+                        };
+                        format!(
+                            "Write-Host '=== [dev-forge : Windows] Compilando CLI Rust {cli_bin} ===' -ForegroundColor Cyan; \
+                            cargo build --release -p {cli_pkg}; \
+                            if (Test-Path 'C:\\target\\release\\{cli_bin}.exe') {{ \
+                                {cp_canonical}\
+                                Copy-Item 'C:\\target\\release\\{cli_bin}.exe' 'C:\\workspace\\dist\\{cli_bin}-{raw_ver}-windows-amd64.exe' -Force; \
+                            }}; "
+                        )
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+
+                let gui_part = if build_gui {
+                    let cp_canonical = if is_single {
+                        String::new()
+                    } else {
+                        format!(
+                            "Copy-Item 'C:\\target\\release\\{gui_bin}.exe' 'C:\\workspace\\dist\\{gui_bin}-windows-x86_64.exe' -Force; "
+                        )
+                    };
+                    let msi_part = if copy_bundles {
+                        let wix_pkg_flag = details
+                            .gui_package
+                            .as_deref()
+                            .map(|p| format!(" --package {}", p))
+                            .unwrap_or_default();
+                        format!(
+                            "if ((Get-Command cargo-wix.exe -ErrorAction SilentlyContinue) -and (Get-Command candle.exe -ErrorAction SilentlyContinue)) {{ \
+                                cargo wix init --force{wix_pkg_flag} 2>$null; \
+                                cargo wix{wix_pkg_flag} --no-build --output 'C:\\workspace\\dist\\{gui_bin}-{raw_ver}-windows-x86_64.msi' 2>&1 | Out-Host; \
+                            }}; "
+                        )
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        "Write-Host '=== [dev-forge : Windows] Compilando GUI Rust egui/eframe ({gui_bin}) ===' -ForegroundColor Cyan; \
+                        cargo build --release{gui_pkg_flag}; \
+                        if (Test-Path 'C:\\target\\release\\{gui_bin}.exe') {{ \
+                            {cp_canonical}\
+                            Copy-Item 'C:\\target\\release\\{gui_bin}.exe' 'C:\\workspace\\dist\\{gui_bin}-{raw_ver}-windows-x86_64.exe' -Force; \
+                            {msi_part}\
+                        }} else {{ \
+                            Write-Error '[dev-forge : Windows : ERROR] No se encontro C:\\target\\release\\{gui_bin}.exe'; \
+                            exit 1; \
+                        }}; "
+                    )
+                } else {
+                    String::new()
                 };
 
                 format!(
@@ -1639,6 +1864,15 @@ pub fn cmd_box(action: &crate::cli::BoxAction) -> Result<()> {
         crate::cli::BoxAction::List => {
             log_info("Consultando boxes de DevForge instaladas en Vagrant...");
             run_vagrant_streaming(&["box", "list"], &[])?;
+        }
+        crate::cli::BoxAction::Remove { name } => {
+            log_info(&format!("Eliminando box '{}' de Vagrant...", name));
+            let ok = run_vagrant_streaming(&["box", "remove", name, "--all", "--force"], &[])?;
+            if ok {
+                log_ok(&format!("Box '{}' eliminada de Vagrant.", name));
+            } else {
+                anyhow::bail!("No se pudo eliminar la box '{}'", name);
+            }
         }
     }
 

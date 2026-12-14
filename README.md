@@ -69,7 +69,7 @@ flowchart TD
 
 - **100% offline**: Ejecución y empaquetado directo en local sin depender de servicios remotos de CI ni transferir código a la nube.
 - **Soporte multilenguaje nativo**:
-  - **Rust**: Soporte completo para aplicaciones CLI y GUIs en Tauri.
+  - **Rust**: Soporte completo para aplicaciones CLI, GUIs nativas en **`egui` / `eframe`** (crate único y workspaces multibinario con `.deb`/`.rpm`/`.AppImage`/`.msi`) y GUIs en **Tauri**.
   - **Java**: OpenJDK 21 LTS y Gradle.
   - **Python**: Empaquetado en ejecutables independientes con PyInstaller y gestión con UV o Poetry.
   - **Go**: Binarios estáticos de alto rendimiento.

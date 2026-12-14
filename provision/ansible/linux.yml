@@ -183,6 +183,15 @@
           - libwebkit2gtk-4.1-dev
           - libayatana-appindicator3-dev
           - librsvg2-dev
+          # Dependencias nativas para Rust egui/eframe (X11, Wayland, OpenGL, Clipboard)
+          - libxkbcommon-dev
+          - libwayland-dev
+          - libxcb-render0-dev
+          - libxcb-shape0-dev
+          - libxcb-xfixes0-dev
+          - libgl1-mesa-dev
+          - libegl1-mesa-dev
+          - libfontconfig1-dev
           # Python y herramientas base
           - python3
           - python3-pip
