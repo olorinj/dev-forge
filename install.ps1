@@ -1,67 +1,73 @@
-﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$OutputEncoding = [System.Text.Encoding]::UTF8
-
 # =============================================================================
 # dev-forge : Universal One-Line Installer for Windows (PowerShell 5.1 / 7+)
 # =============================================================================
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    $OutputEncoding = [System.Text.Encoding]::UTF8
+} catch {
+    # Ignore non-interactive host encoding restrictions
+}
+
 $ErrorActionPreference = "Stop"
 
 function Log-Info ($msg) { Write-Host "[dev-forge] $msg" -ForegroundColor Cyan }
 function Log-Ok ($msg)   { Write-Host "[dev-forge : OK] $msg" -ForegroundColor Green }
-function Log-Warn ($msg) { Write-Host "[dev-forge : AVISO] $msg" -ForegroundColor Yellow }
+function Log-Warn ($msg) { Write-Host "[dev-forge : WARN] $msg" -ForegroundColor Yellow }
 function Log-Err ($msg)  { Write-Host "[dev-forge : ERROR] $msg" -ForegroundColor Red }
 
 Write-Host @"
-     _                  __                     
-  __| | _____   __     / _| ___  _ __ __ _  ___ 
+     _                  __
+  __| | _____   __     / _| ___  _ __ __ _  ___
  / _` |/ _ \ \ / /____| |_ / _ \| '__/ _` |/ _ \
 | (_| |  __/\ V /_____|  _| (_) | | | (_| |  __/
  \__,_|\___| \_/      |_|  \___/|_|  \__, |\___|
-                                     |___/      
+                                     |___/
 "@ -ForegroundColor Cyan
 
-Write-Host "Forja universal de compilación multiplataforma (Windows MSVC / Linux / macOS)"
+Write-Host "Universal Cross-Platform Build Forge (Windows MSVC / Linux / macOS)"
 Write-Host "=========================================================================`n"
 
-# 1. Comprobación de arquitectura (solo x64 soportado en Windows host para virtualización completa)
+# 1. Architecture check (64-bit Windows required)
 if ($env:PROCESSOR_ARCHITECTURE -ne "AMD64" -and $env:PROCESSOR_ARCHITEW6432 -ne "AMD64") {
-    Log-Err "dev-forge requiere una versión de Windows de 64 bits (x64)."
+    Log-Err "dev-forge requires 64-bit Windows (x64)."
     exit 1
 }
 
-# 2. Configuración de directorio de destino estándar de usuario
+# 2. Target user installation directory
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\dev-forge\bin"
 if (-not (Test-Path $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
 $TargetShimExe = Join-Path $InstallDir "dev-forge.exe"
-$TargetCliExe = Join-Path $InstallDir "dev-forge-cli.exe"
-$TargetGuiExe = Join-Path $InstallDir "dev-forge-gui.exe"
-$TargetExe = $TargetShimExe
-$TargetCmd = Join-Path $InstallDir "dev-forge.cmd"
+$TargetCliExe  = Join-Path $InstallDir "dev-forge-cli.exe"
+$TargetGuiExe  = Join-Path $InstallDir "dev-forge-gui.exe"
 
-# 3. Comprobar si se ejecuta desde repositorio Git local o descarga remota
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path -ErrorAction SilentlyContinue
+# 3. Detect local Git repo vs remote irm | iex execution
+$ScriptPath = $MyInvocation.MyCommand.Path
+$ScriptDir = if ($ScriptPath) { Split-Path -Parent $ScriptPath } else { $null }
+$InstalledFromLocal = $false
 
 if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "Cargo.toml")) -and (Test-Path (Join-Path $ScriptDir "crates\forge-cli"))) {
-    Log-Info "Detectado repositorio local en '$ScriptDir'. Instalando arquitectura multibinario desde fuentes..."
     if (Get-Command cargo -ErrorAction SilentlyContinue) {
+        Log-Info "Local repository detected at '$ScriptDir'. Building multi-binary workspace..."
         Push-Location $ScriptDir
         cargo build --release --workspace
         Pop-Location
         $LocalShim = Join-Path $ScriptDir "target\release\dev-forge.exe"
-        $LocalCli = Join-Path $ScriptDir "target\release\dev-forge-cli.exe"
-        $LocalGui = Join-Path $ScriptDir "target\release\dev-forge-gui.exe"
+        $LocalCli  = Join-Path $ScriptDir "target\release\dev-forge-cli.exe"
+        $LocalGui  = Join-Path $ScriptDir "target\release\dev-forge-gui.exe"
         if (Test-Path $LocalShim) { Copy-Item -Path $LocalShim -Destination $TargetShimExe -Force }
-        if (Test-Path $LocalCli) { Copy-Item -Path $LocalCli -Destination $TargetCliExe -Force }
-        if (Test-Path $LocalGui) { Copy-Item -Path $LocalGui -Destination $TargetGuiExe -Force }
+        if (Test-Path $LocalCli)  { Copy-Item -Path $LocalCli  -Destination $TargetCliExe  -Force }
+        if (Test-Path $LocalGui)  { Copy-Item -Path $LocalGui  -Destination $TargetGuiExe  -Force }
+        $InstalledFromLocal = (Test-Path $TargetShimExe) -and (Test-Path $TargetCliExe)
     } else {
-        Log-Warn "Cargo no encontrado. Configurando enlace al lanzador inteligente de la forja..."
-        Copy-Item -Path (Join-Path $ScriptDir "bin\dev-forge.cmd") -Destination $TargetCmd -Force
+        Log-Warn "Cargo not found in local repo mode. Falling back to prebuilt GitHub Release binaries..."
     }
-} else {
+}
+
+if (-not $InstalledFromLocal) {
     $Repo = if ($env:FORGE_REPO) { $env:FORGE_REPO } else { "olorinj/dev-forge" }
-    Log-Info "Descargando binarios nativos precompilados desde $Repo..."
+    Log-Info "Downloading prebuilt native binaries from $Repo..."
     $BaseUrl = "https://github.com/$Repo/releases/latest/download"
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -70,66 +76,86 @@ if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir "Cargo.toml")) -and (Test-P
         try {
             Invoke-WebRequest -Uri "$BaseUrl/dev-forge-gui-windows-x86_64.exe" -OutFile $TargetGuiExe -UseBasicParsing
         } catch {
-            Log-Warn "No se pudo descargar dev-forge-gui-windows-x86_64.exe (opcional)."
+            Log-Warn "Could not download dev-forge-gui-windows-x86_64.exe (optional)."
         }
     } catch {
-        Log-Warn "No se pudo descargar release precompilado directo (¿aún no publicado?)."
+        Log-Warn "Could not download prebuilt release binaries: $($_.Exception.Message)"
         if (Get-Command cargo -ErrorAction SilentlyContinue) {
-            Log-Info "Instalando mediante cargo..."
+            Log-Info "Installing via cargo from GitHub..."
             cargo install --git "https://github.com/$Repo.git" --bin dev-forge --bin dev-forge-cli --root (Join-Path $env:LOCALAPPDATA "Programs\dev-forge")
         } else {
-            Log-Err "No hay binarios precompilados disponibles ni 'cargo' instalado en Windows."
-            Log-Info "Instala Rust desde: https://rustup.rs/ o clona el repositorio localmente."
+            Log-Err "No prebuilt binaries available and 'cargo' is not installed on Windows."
+            Log-Info "Install Rust from https://rustup.rs/ or download the Windows MSI installer from GitHub Releases."
             exit 1
         }
     }
 }
 
-# 4. Generar wrappers .cmd para compatibilidad total con CMD y PowerShell
-Set-Content -Path (Join-Path $InstallDir "dev-forge.cmd") -Value "@echo off`r`n`"%~dp0dev-forge.exe`" %*`r`n" -Encoding ASCII
-Set-Content -Path (Join-Path $InstallDir "dev-forge-cli.cmd") -Value "@echo off`r`n`"%~dp0dev-forge-cli.exe`" %*`r`n" -Encoding ASCII
-if (Test-Path $TargetGuiExe) {
-    Set-Content -Path (Join-Path $InstallDir "dev-forge-gui.cmd") -Value "@echo off`r`n`"%~dp0dev-forge-gui.exe`" %*`r`n" -Encoding ASCII
+# Verify shim binary exists before wiring wrappers/PATH
+if (-not (Test-Path $TargetShimExe)) {
+    Log-Err "Installation failed: $TargetShimExe was not created."
+    exit 1
 }
 
-Log-Ok "Binario shim 'dev-forge' instalado en: $TargetShimExe"
-Log-Ok "Binario CLI 'dev-forge-cli' instalado en: $TargetCliExe"
+# 4. Generate .cmd wrappers only for binaries that actually exist
+$ShimCmd = Join-Path $InstallDir "dev-forge.cmd"
+$CliCmd  = Join-Path $InstallDir "dev-forge-cli.cmd"
+$GuiCmd  = Join-Path $InstallDir "dev-forge-gui.cmd"
+
+Set-Content -Path $ShimCmd -Value "@echo off`r`n`"%~dp0dev-forge.exe`" %*`r`n" -Encoding ASCII
+if (Test-Path $TargetCliExe) {
+    Set-Content -Path $CliCmd -Value "@echo off`r`n`"%~dp0dev-forge-cli.exe`" %*`r`n" -Encoding ASCII
+} elseif (Test-Path $CliCmd) {
+    Remove-Item -Path $CliCmd -Force -ErrorAction SilentlyContinue
+}
 if (Test-Path $TargetGuiExe) {
-    Log-Ok "Binario GUI 'dev-forge-gui' instalado en: $TargetGuiExe"
+    Set-Content -Path $GuiCmd -Value "@echo off`r`n`"%~dp0dev-forge-gui.exe`" %*`r`n" -Encoding ASCII
+} elseif (Test-Path $GuiCmd) {
+    Remove-Item -Path $GuiCmd -Force -ErrorAction SilentlyContinue
 }
 
-# 5. Configuración permanente de PATH en el entorno del usuario
+Log-Ok "Shim binary 'dev-forge' installed at: $TargetShimExe"
+if (Test-Path $TargetCliExe) {
+    Log-Ok "CLI binary 'dev-forge-cli' installed at: $TargetCliExe"
+}
+if (Test-Path $TargetGuiExe) {
+    Log-Ok "GUI binary 'dev-forge-gui' installed at: $TargetGuiExe"
+}
+
+# 5. Permanent user PATH configuration
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if (-not $UserPath) { $UserPath = "" }
 $PathEntries = $UserPath -split ';' | Where-Object { $_ -ne "" }
 
 if ($PathEntries -notcontains $InstallDir) {
-    Log-Info "Añadiendo $InstallDir al PATH permanente del usuario..."
+    Log-Info "Adding $InstallDir to permanent user PATH..."
     $NewUserPath = ($UserPath.TrimEnd(';') + ";$InstallDir").Trim(';')
     [Environment]::SetEnvironmentVariable("Path", $NewUserPath, "User")
-    $env:Path += ";$InstallDir"
-    Log-Ok "PATH de usuario actualizado en el Registro de Windows."
+    $env:Path = "$InstallDir;$env:Path"
+    Log-Ok "User PATH updated in Windows Registry."
+} elseif (($env:Path -split ';') -notcontains $InstallDir) {
+    $env:Path = "$InstallDir;$env:Path"
 }
 
-# 5b. Configurar alias opcional en el $PROFILE de PowerShell para disponibilidad inmediata en sesión
+# 5b. Optional alias in PowerShell $PROFILE
 if ($PROFILE) {
     try {
         $ProfileDir = Split-Path -Parent $PROFILE
-        if (-not (Test-Path $ProfileDir)) {
+        if ($ProfileDir -and -not (Test-Path $ProfileDir)) {
             New-Item -ItemType Directory -Path $ProfileDir -Force | Out-Null
         }
-        $AliasLine = "Set-Alias -Name dev-forge -Value '$TargetExe' -Scope Global -ErrorAction SilentlyContinue"
+        $AliasLine = "Set-Alias -Name dev-forge -Value '$TargetShimExe' -Scope Global -ErrorAction SilentlyContinue"
         $CurrentProfileContent = if (Test-Path $PROFILE) { Get-Content $PROFILE -Raw } else { "" }
         if ($CurrentProfileContent -notmatch "Set-Alias\s+-Name\s+dev-forge") {
             Add-Content -Path $PROFILE -Value "`n# dev-forge universal CLI alias`n$AliasLine" -Encoding UTF8
-            Log-Ok "Alias global 'dev-forge' registrado en `$PROFILE ($PROFILE)"
+            Log-Ok "Global alias 'dev-forge' registered in `$PROFILE ($PROFILE)"
         }
     } catch {
-        # Silencioso si no se puede escribir el perfil
+        # Ignore if profile cannot be modified
     }
 }
 
-# 5c. Crear acceso directo en el Menú Inicio y en el Escritorio para la GUI
-$TargetGuiExe = Join-Path $InstallDir "dev-forge-gui.exe"
+# 5c. Create Start Menu and Desktop shortcuts for the GUI
 if (Test-Path $TargetGuiExe) {
     try {
         $WshShell = New-Object -ComObject WScript.Shell
@@ -142,44 +168,41 @@ if (Test-Path $TargetGuiExe) {
                 $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
                 $Shortcut.TargetPath = $TargetGuiExe
                 $Shortcut.WorkingDirectory = $InstallDir
-                $Shortcut.Description = "DevForge - Orquestador de compilación multiplataforma"
+                $Shortcut.Description = "DevForge - Cross-platform build orchestrator"
                 $Shortcut.IconLocation = "$TargetGuiExe,0"
                 $Shortcut.Save()
             }
         }
-        Log-Ok "Accesos directos creados en Menú Inicio y Escritorio (DevForge.lnk)"
+        Log-Ok "Start Menu and Desktop shortcuts created (DevForge.lnk)"
     } catch {
-        Log-Warn "No se pudieron crear los accesos directos de escritorio/menú: $_"
+        Log-Warn "Could not create desktop/start-menu shortcuts: $_"
     }
 }
 
-# 6. Comprobación de prerrequisitos de virtualización en el host (VirtualBox y Vagrant)
+# 6. Check host virtualization prerequisites (VirtualBox & Vagrant)
 $VBoxOk = [bool](Get-Command VBoxManage -ErrorAction SilentlyContinue) -or (Test-Path "C:\Program Files\Oracle\VirtualBox\VBoxManage.exe")
 $VagrantOk = [bool](Get-Command vagrant -ErrorAction SilentlyContinue)
 
 if (-not $VBoxOk -or -not $VagrantOk) {
-    Log-Warn "Prerrequisitos de virtualización incompletos en el host:"
-    if (-not $VBoxOk) { Log-Warn "  - Falta Oracle VirtualBox (>= 7.0)" }
-    if (-not $VagrantOk) { Log-Warn "  - Falta HashiCorp Vagrant (>= 2.3)" }
+    Log-Warn "Incomplete host virtualization prerequisites:"
+    if (-not $VBoxOk)    { Log-Warn "  - Missing Oracle VirtualBox (>= 7.0)" }
+    if (-not $VagrantOk) { Log-Warn "  - Missing HashiCorp Vagrant (>= 2.3)" }
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-        Log-Info "Puedes instalarlos automáticamente ejecutando en PowerShell como Administrador:"
+        Log-Info "You can install them automatically from an elevated PowerShell:"
         Write-Host "  winget install Oracle.VirtualBox HashiCorp.Vagrant" -ForegroundColor Yellow
     }
 }
 
-# 7. Ejecutar auto-tuning del host y diagnóstico
+# 7. Run host auto-tuning and diagnostics
 Write-Host ""
-Log-Info "Ejecutando dimensionamiento de hardware y configuración del host..."
-if (Test-Path $TargetExe) {
-    & $TargetExe tune
-    Write-Host ""
-    Log-Info "Ejecutando diagnóstico pre-vuelo (dev-forge doctor)..."
-    & $TargetExe doctor
-}
+Log-Info "Running hardware auto-tuning (dev-forge tune)..."
+& $TargetShimExe tune
+Write-Host ""
+Log-Info "Running pre-flight diagnostics (dev-forge doctor)..."
+& $TargetShimExe doctor
 
 Write-Host ""
 Write-Host "=========================================================================" -ForegroundColor Green
-Write-Host "✔ ¡Instalación de dev-forge en Windows completada con éxito!" -ForegroundColor Green
-Write-Host "Puedes invocar la forja desde cualquier directorio o terminal con: dev-forge build" -ForegroundColor Cyan
+Write-Host "[OK] dev-forge installation on Windows completed successfully!" -ForegroundColor Green
+Write-Host "Run from any terminal: dev-forge build  (or open DevForge from Start Menu)" -ForegroundColor Cyan
 Write-Host "=========================================================================`n" -ForegroundColor Green
-
