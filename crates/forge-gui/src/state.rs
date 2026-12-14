@@ -704,10 +704,12 @@ fn find_vboxmanage_binary() -> PathBuf {
                 }
             }
         }
-        if let Ok(msi_path) = std::env::var("VBOX_MSI_INSTALL_PATH") {
-            let cand = PathBuf::from(msi_path).join("VBoxManage.exe");
-            if cand.is_file() {
-                return cand;
+        for env_var in ["VBOX_MSI_INSTALL_PATH", "VBOX_INSTALL_PATH"] {
+            if let Ok(base) = std::env::var(env_var) {
+                let cand = PathBuf::from(base).join("VBoxManage.exe");
+                if cand.is_file() {
+                    return cand;
+                }
             }
         }
         for fixed in [
@@ -718,6 +720,13 @@ fn find_vboxmanage_binary() -> PathBuf {
             if cand.is_file() {
                 return cand;
             }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mac = PathBuf::from("/Applications/VirtualBox.app/Contents/MacOS/VBoxManage");
+        if mac.is_file() {
+            return mac;
         }
     }
     PathBuf::from("VBoxManage")

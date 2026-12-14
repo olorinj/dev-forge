@@ -17,6 +17,7 @@ mod project;
 mod storage;
 mod terminal;
 mod vagrant;
+mod vbox;
 
 use cli::{Cli, Commands};
 use terminal::{log_err, log_info, log_ok, print_banner};

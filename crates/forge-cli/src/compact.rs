@@ -30,25 +30,17 @@ pub fn get_vbox_name(canonical: &str) -> Option<&'static str> {
 }
 
 pub fn get_vboxmanage_cmd() -> Option<String> {
-    for candidate in &["VBoxManage", "vboxmanage", "VBoxManage.exe"] {
-        if let Ok(output) = Command::new(candidate).arg("--version").output() {
-            if output.status.success() {
-                return Some(candidate.to_string());
-            }
-        }
+    if crate::vbox::get_vbox_version().is_some() {
+        return Some(
+            crate::vbox::find_vboxmanage_binary()
+                .to_string_lossy()
+                .to_string(),
+        );
     }
-
-    let default_paths = [
-        PathBuf::from("/usr/bin/VBoxManage"),
-        PathBuf::from("/usr/local/bin/VBoxManage"),
-        PathBuf::from("C:\\Program Files\\Oracle\\VirtualBox\\VBoxManage.exe"),
-    ];
-    for p in &default_paths {
-        if p.exists() {
-            return Some(p.to_string_lossy().to_string());
-        }
+    let resolved = crate::vbox::find_vboxmanage_binary();
+    if resolved.is_file() {
+        return Some(resolved.to_string_lossy().to_string());
     }
-
     None
 }
 

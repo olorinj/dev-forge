@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 use sysinfo::{Disks, System};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -141,15 +140,7 @@ pub fn detect_optimal_vbox_folder() -> String {
 }
 
 fn apply_vbox_machinefolder(folder: &str) {
-    #[cfg(unix)]
-    let _ = Command::new("timeout")
-        .args(["2", "VBoxManage", "setproperty", "machinefolder", folder])
-        .output();
-
-    #[cfg(not(unix))]
-    let _ = Command::new("VBoxManage")
-        .args(["setproperty", "machinefolder", folder])
-        .output();
+    let _ = crate::vbox::run_vbox_output(&["setproperty", "machinefolder", folder], 2);
 }
 
 pub fn compute_vcpus(physical_cores: usize) -> usize {

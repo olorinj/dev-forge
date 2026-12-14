@@ -129,10 +129,7 @@ pub fn execute_package(machine: &str, version: &str, custom_out: Option<PathBuf>
 
         // 1. Iniciar máquina si no está corriendo para ejecutar script de preparación
         log_info(&format!("Verificando estado de {}...", target));
-        let running_vms = Command::new("VBoxManage")
-            .arg("list")
-            .arg("runningvms")
-            .output()
+        let running_vms = crate::vbox::run_vbox_output(&["list", "runningvms"], 3)
             .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
             .unwrap_or_default();
 
@@ -319,9 +316,7 @@ pub fn execute_rebuild(
         log_info("=========================================================================");
 
         // 0. Exclusión mutua de RAM
-        let running_vms = Command::new("VBoxManage")
-            .args(["list", "runningvms"])
-            .output()
+        let running_vms = crate::vbox::run_vbox_output(&["list", "runningvms"], 3)
             .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
             .unwrap_or_default();
 
@@ -349,9 +344,7 @@ pub fn execute_rebuild(
                 .current_dir(&forge_dir)
                 .status();
 
-            let all_vms = Command::new("VBoxManage")
-                .args(["list", "vms"])
-                .output()
+            let all_vms = crate::vbox::run_vbox_output(&["list", "vms"], 3)
                 .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
                 .unwrap_or_default();
 
@@ -360,29 +353,21 @@ pub fn execute_rebuild(
                     "Detectada VM {} residual en VirtualBox. Forzando desregistro...",
                     vbox_name
                 ));
-                let _ = Command::new("VBoxManage")
+                let _ = crate::vbox::vbox_command()
                     .args(["controlvm", vbox_name, "poweroff"])
                     .status();
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                let _ = Command::new("VBoxManage")
+                let _ = crate::vbox::vbox_command()
                     .args(["unregistervm", vbox_name, "--delete"])
                     .status();
             }
 
             // Limpieza de carpetas huérfanas
-            if let Ok(output) = Command::new("VBoxManage")
-                .args(["list", "systemproperties"])
-                .output()
-            {
+            if let Ok(output) = crate::vbox::run_vbox_output(&["list", "systemproperties"], 3) {
                 let text = String::from_utf8_lossy(&output.stdout);
-                for line in text.lines() {
-                    if line.contains("Default machine folder") {
-                        if let Some(folder) = line.split(':').nth(1) {
-                            let p = PathBuf::from(folder.trim());
-                            let _ = fs::remove_dir_all(p.join(vbox_name));
-                            let _ = fs::remove_dir_all(p.join("DEV-FORGE").join(vbox_name));
-                        }
-                    }
+                if let Some(p) = crate::vbox::parse_default_machine_folder(&text) {
+                    let _ = fs::remove_dir_all(p.join(vbox_name));
+                    let _ = fs::remove_dir_all(p.join("DEV-FORGE").join(vbox_name));
                 }
             }
 

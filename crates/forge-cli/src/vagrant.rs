@@ -191,15 +191,7 @@ pub fn ensure_mutual_exclusion(target_machine: &str) -> Result<()> {
         "FORGE-WINDOWS"
     };
 
-    let out_res = if cfg!(unix) {
-        Command::new("timeout")
-            .args(["2", "VBoxManage", "list", "runningvms"])
-            .output()
-    } else {
-        Command::new("VBoxManage")
-            .args(["list", "runningvms"])
-            .output()
-    };
+    let out_res = crate::vbox::run_vbox_output(&["list", "runningvms"], 2);
 
     if let Ok(out) = out_res {
         let stdout = String::from_utf8_lossy(&out.stdout);
@@ -742,7 +734,7 @@ fn build_on_linux(
         envs,
     );
 
-    let _ = Command::new("VBoxManage")
+    let _ = crate::vbox::vbox_command()
         .args([
             "sharedfolder",
             "remove",
@@ -752,7 +744,7 @@ fn build_on_linux(
             "--transient",
         ])
         .output();
-    let _ = Command::new("VBoxManage")
+    let _ = crate::vbox::vbox_command()
         .args([
             "sharedfolder",
             "add",
@@ -1266,7 +1258,7 @@ fn build_on_windows(
     run_vagrant_streaming(&up_args, envs)?;
 
     // Attach transient shared folder for dynamic workspace mounting
-    let _ = Command::new("VBoxManage")
+    let _ = crate::vbox::vbox_command()
         .args([
             "sharedfolder",
             "remove",
@@ -1276,7 +1268,7 @@ fn build_on_windows(
             "--transient",
         ])
         .output();
-    let _ = Command::new("VBoxManage")
+    let _ = crate::vbox::vbox_command()
         .args([
             "sharedfolder",
             "add",

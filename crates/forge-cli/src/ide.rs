@@ -125,36 +125,6 @@ fn parse_ssh_config(raw: &str) -> Result<(String, String, String, String)> {
     Ok((hostname, port, user, key_path))
 }
 
-fn find_vboxmanage_binary() -> PathBuf {
-    #[cfg(windows)]
-    {
-        if let Ok(path_var) = std::env::var("PATH") {
-            for dir in std::env::split_paths(&path_var) {
-                let cand = dir.join("VBoxManage.exe");
-                if cand.is_file() {
-                    return cand;
-                }
-            }
-        }
-        if let Ok(msi_path) = std::env::var("VBOX_MSI_INSTALL_PATH") {
-            let cand = PathBuf::from(msi_path).join("VBoxManage.exe");
-            if cand.is_file() {
-                return cand;
-            }
-        }
-        for fixed in [
-            r"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe",
-            r"C:\Program Files (x86)\Oracle\VirtualBox\VBoxManage.exe",
-        ] {
-            let cand = PathBuf::from(fixed);
-            if cand.is_file() {
-                return cand;
-            }
-        }
-    }
-    PathBuf::from("VBoxManage")
-}
-
 fn mount_workspace_for_ide(machine: &str, host_path: &Path, forge_dir: &Path) {
     let vbox_name = match machine {
         "forge-linux" | "linux" => "FORGE-LINUX",
@@ -168,8 +138,8 @@ fn mount_workspace_for_ide(machine: &str, host_path: &Path, forge_dir: &Path) {
     let host_str = canonical.to_string_lossy().to_string();
     let clean_host_path = host_str.strip_prefix(r"\\?\").unwrap_or(&host_str);
 
-    let vbox = find_vboxmanage_binary();
-    let _ = Command::new(&vbox)
+    let vbox = crate::vbox::find_vboxmanage_binary();
+    let _ = Command::new(vbox)
         .args([
             "sharedfolder",
             "remove",
@@ -180,7 +150,7 @@ fn mount_workspace_for_ide(machine: &str, host_path: &Path, forge_dir: &Path) {
         ])
         .output();
 
-    let add_ok = Command::new(&vbox)
+    let add_ok = Command::new(vbox)
         .args([
             "sharedfolder",
             "add",

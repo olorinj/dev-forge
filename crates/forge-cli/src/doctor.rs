@@ -230,34 +230,31 @@ fn check_disk_space(report: &mut DoctorReport) {
 
 fn check_hypervisor_and_tools(report: &mut DoctorReport) {
     // 1. VirtualBox (VBoxManage)
-    let vbox_check = if cfg!(unix) {
-        Command::new("timeout")
-            .args(["3", "VBoxManage", "--version"])
-            .output()
-    } else {
-        Command::new("VBoxManage").arg("--version").output()
-    };
-    match vbox_check {
-        Ok(out) if out.status.success() => {
-            let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            println!(
-                "  ✔ {} Oracle VirtualBox CLI (VBoxManage): v{}",
-                "PASS:".green(),
-                ver.cyan()
-            );
-            report.pass_count += 1;
-        }
-        _ => {
-            let common_vbox = if cfg!(target_os = "windows") {
-                PathBuf::from("C:\\Program Files\\Oracle\\VirtualBox\\VBoxManage.exe")
+    match crate::vbox::get_vbox_version() {
+        Some((ver, is_ge_7)) => {
+            if is_ge_7 {
+                println!(
+                    "  ✔ {} Oracle VirtualBox CLI (VBoxManage): v{}",
+                    "PASS:".green(),
+                    ver.cyan()
+                );
+                report.pass_count += 1;
             } else {
-                PathBuf::from("/usr/bin/VBoxManage")
-            };
-            if common_vbox.is_file() {
+                println!(
+                    "  ⚠ {} Oracle VirtualBox CLI v{} detectado (se recomienda VirtualBox 7.x)",
+                    "WARN:".yellow(),
+                    ver.cyan()
+                );
+                report.warn_count += 1;
+            }
+        }
+        None => {
+            let resolved = crate::vbox::find_vboxmanage_binary();
+            if resolved.is_file() {
                 println!(
                     "  ✔ {} Oracle VirtualBox encontrado en {}",
                     "PASS:".green(),
-                    common_vbox.display()
+                    resolved.display()
                 );
                 report.pass_count += 1;
             } else {
@@ -447,16 +444,7 @@ fn check_vm_and_cache_status(report: &mut DoctorReport) {
 }
 
 fn get_running_vms() -> Vec<String> {
-    let out = if cfg!(unix) {
-        Command::new("timeout")
-            .args(["2", "VBoxManage", "list", "runningvms"])
-            .output()
-    } else {
-        Command::new("VBoxManage")
-            .args(["list", "runningvms"])
-            .output()
-    };
-    if let Ok(o) = out {
+    if let Ok(o) = crate::vbox::run_vbox_output(&["list", "runningvms"], 2) {
         if o.status.success() {
             return String::from_utf8_lossy(&o.stdout)
                 .lines()
@@ -468,14 +456,7 @@ fn get_running_vms() -> Vec<String> {
 }
 
 fn get_registered_vms() -> Vec<String> {
-    let out = if cfg!(unix) {
-        Command::new("timeout")
-            .args(["2", "VBoxManage", "list", "vms"])
-            .output()
-    } else {
-        Command::new("VBoxManage").args(["list", "vms"]).output()
-    };
-    if let Ok(o) = out {
+    if let Ok(o) = crate::vbox::run_vbox_output(&["list", "vms"], 2) {
         if o.status.success() {
             return String::from_utf8_lossy(&o.stdout)
                 .lines()
