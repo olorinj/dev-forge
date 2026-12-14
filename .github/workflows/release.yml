@@ -14,6 +14,8 @@ jobs:
   build-cli:
     name: Build CLI (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    env:
+      TRUSTED_SIGNING_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
     strategy:
       fail-fast: false
       matrix:
@@ -26,7 +28,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             artifact_names: "dev-forge.exe dev-forge-cli.exe"
             asset_name: dev-forge-windows-x86_64.exe
-          - os: macos-13
+          - os: macos-latest
             target: x86_64-apple-darwin
             artifact_names: "dev-forge dev-forge-cli"
             asset_name: dev-forge-macos-x86_64.tar.gz
@@ -63,7 +65,7 @@ jobs:
           Copy-Item -Path "target/${{ matrix.target }}/release/dev-forge-cli.exe" -Destination "dev-forge-cli-windows-x86_64.exe" -Force
 
       - name: Sign Windows CLI executables (Microsoft Trusted Signing, optional)
-        if: runner.os == 'Windows' && secrets.TRUSTED_SIGNING_ENDPOINT != ''
+        if: runner.os == 'Windows' && env.TRUSTED_SIGNING_ENDPOINT != ''
         uses: azure/trusted-signing-action@v0.5
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -103,7 +105,8 @@ jobs:
   build-gui:
     name: Build GUI (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    needs: build-cli
+    env:
+      TRUSTED_SIGNING_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
     strategy:
       fail-fast: false
       matrix:
@@ -116,7 +119,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             artifact_name: dev-forge-gui.exe
             asset_name: dev-forge-gui-windows-x86_64.exe
-          - os: macos-13
+          - os: macos-latest
             target: x86_64-apple-darwin
             artifact_name: dev-forge-gui
             asset_name: dev-forge-gui-macos-x86_64.tar.gz
@@ -150,12 +153,25 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item -Path "target/${{ matrix.target }}/release/${{ matrix.artifact_name }}" -Destination "${{ matrix.asset_name }}" -Force
-          cargo install cargo-wix
-          cargo wix init --force -p crates/forge-gui
-          cargo wix -p dev-forge-gui --no-build -o dev-forge-gui-windows-x86_64.msi
+          New-Item -ItemType Directory -Path "target/release" -Force | Out-Null
+          Copy-Item -Path "target/${{ matrix.target }}/release/${{ matrix.artifact_name }}" -Destination "target/release/${{ matrix.artifact_name }}" -Force
+
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            $wixBin = "C:\Program Files (x86)\WiX Toolset v3.11\bin"
+            if (-not (Test-Path (Join-Path $wixBin "candle.exe"))) {
+              choco install wixtoolset --no-progress -y
+            }
+            if (Test-Path $wixBin) {
+              $env:Path = "$wixBin;$env:Path"
+            }
+          }
+
+          cargo install cargo-wix --locked
+          cargo wix init --force --package dev-forge-gui
+          cargo wix --package dev-forge-gui --no-build --output dev-forge-gui-windows-x86_64.msi
 
       - name: Sign Windows GUI executable & MSI (Microsoft Trusted Signing, optional)
-        if: runner.os == 'Windows' && secrets.TRUSTED_SIGNING_ENDPOINT != ''
+        if: runner.os == 'Windows' && env.TRUSTED_SIGNING_ENDPOINT != ''
         uses: azure/trusted-signing-action@v0.5
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -223,8 +239,6 @@ jobs:
             dev-forge-gui-windows-x86_64.msi
             dev-forge-gui-windows-x86_64.msi.sha256
             dev-forge-gui-linux-x86_64.deb
-            dev-forge-gui-windows-x86_64.msi
-            dev-forge-gui-windows-x86_64.msi.sha256
             dev-forge-gui-linux-x86_64.deb.sha256
             dev-forge-gui-linux-x86_64.rpm
             dev-forge-gui-linux-x86_64.rpm.sha256
