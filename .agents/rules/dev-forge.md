@@ -143,3 +143,10 @@ This document establishes the mandatory architectural rules, compiler constraint
     2. **Graceful Teardown**: Stop the target VM via ACPI (`vagrant halt`).
     3. **Hypervisor Compaction**: Execute `VBoxManage modifymedium disk "<vdi-path>" --compact`.
 
+## 19. Standalone Runtime, Rust `egui` Support & IDE Workspace Hygiene
+* **Embedded `Vagrantfile` with Guarded Provisioners**: Embed the canonical `Vagrantfile` in the CLI binary (`~/.dev-forge/runtime/Vagrantfile`) and guard every `vm.provision` block with `if File.exist?(File.expand_path("provision/...", __dir__))` so standalone installations work cleanly without the source repository's `provision/` directory.
+* **First-Class Rust `egui`/`eframe` Desktop Support**: Detect single-crate and multi-crate workspace `egui`/`eframe` projects, ensure required Linux X11/Wayland/OpenGL dev headers (`libxkbcommon-dev`, `libwayland-dev`, `libxcb-render0-dev`, `libxcb-shape0-dev`, `libxcb-xfixes0-dev`, `libgl1-mesa-dev`, `libegl1-mesa-dev`, `libfontconfig1-dev`) are installed, and support optional native packaging (`.deb`, `.rpm`, `.AppImage`, `.msi`).
+* **VS Code Remote `/workspace` Auto-Mount**: Before launching VS Code Remote SSH (`dev-forge ide`), mount the host project into `/workspace` via VirtualBox transient sharedfolder (falling back to an empty `/workspace` directory if no project is provided) to prevent `ENOENT: scandir '/workspace'`.
+* **Box Output Directory & `target/` Hygiene**: Honor `box_out_dir` from `~/.dev-forge/config.toml` (falling back to `~/.dev-forge/boxes`), and keep `[profile.dev] debug = "line-tables-only"` in the workspace `Cargo.toml` to minimize local `target/` disk usage.
+
+
