@@ -148,11 +148,17 @@ jobs:
           cd ../../..
           shasum -a 256 ${{ matrix.asset_name }} > ${{ matrix.asset_name }}.sha256
 
-      - name: Package Windows GUI executable & MSI
+      - name: Stage Windows GUI executable
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           Copy-Item -Path "target/${{ matrix.target }}/release/${{ matrix.artifact_name }}" -Destination "${{ matrix.asset_name }}" -Force
+
+      - name: Package Windows GUI MSI (cargo-wix)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
           New-Item -ItemType Directory -Path "target/release" -Force | Out-Null
           Copy-Item -Path "target/${{ matrix.target }}/release/${{ matrix.artifact_name }}" -Destination "target/release/${{ matrix.artifact_name }}" -Force
 
@@ -168,7 +174,7 @@ jobs:
 
           cargo install cargo-wix --locked
           cargo wix init --force --package dev-forge-gui
-          cargo wix --package dev-forge-gui --no-build --output dev-forge-gui-windows-x86_64.msi
+          cargo wix --package dev-forge-gui --no-build --nocapture --target ${{ matrix.target }} --output dev-forge-gui-windows-x86_64.msi
 
       - name: Sign Windows GUI executable & MSI (Microsoft Trusted Signing, optional)
         if: runner.os == 'Windows' && env.TRUSTED_SIGNING_ENDPOINT != ''
@@ -191,8 +197,10 @@ jobs:
         shell: pwsh
         run: |
           foreach ($f in @("${{ matrix.asset_name }}", "dev-forge-gui-windows-x86_64.msi")) {
-            $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
-            "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii
+            if (Test-Path $f) {
+              $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+              "$hash  $f" | Out-File -FilePath "$f.sha256" -Encoding ascii
+            }
           }
 
       - name: Package Linux DEB, RPM & AppImage
