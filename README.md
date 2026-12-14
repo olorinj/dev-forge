@@ -203,6 +203,9 @@ dev-forge build -p /ruta/a/mi-proyecto -t linux --component gui --package single
 # Compilar solo ejecutables para pruebas / test suite en Linux
 dev-forge build -p /ruta/a/mi-proyecto -t linux --test
 
+# Compilar proyecto Rust + egui/eframe (GUI Linux/Windows con paquetes nativos opcionales)
+dev-forge build -p /ruta/a/mi-app-egui -t all --component gui
+
 # Compilar proyecto en Java (JAR)
 dev-forge build -p /ruta/a/mi-app-java -t linux
 
@@ -215,10 +218,15 @@ dev-forge build -p /ruta/a/mi-script -t windows --compiler nuitka
 El comando `dev-forge` unifica el control de las máquinas en Linux, macOS y Windows:
 
 ```bash
-dev-forge status         # Consultar estado de las VMs
-dev-forge up forge-linux # Iniciar máquina Linux
-dev-forge halt           # Detener todas las VMs para liberar RAM
-dev-forge ssh            # Abrir terminal interactiva en forge-linux
+dev-forge status                               # Consultar estado de las VMs
+dev-forge up forge-linux                       # Iniciar VM (pregunta si descargar box de GitHub o crear localmente)
+dev-forge up forge-linux --box-source github   # Descargar box precompilada sin preguntar (o --box-source build)
+dev-forge halt                                 # Detener todas las VMs para liberar RAM
+dev-forge destroy forge-linux                  # Eliminar una VM de VirtualBox y Vagrant (admite -y)
+dev-forge ssh                                  # Abrir terminal interactiva en forge-linux
+dev-forge box list                             # Listar boxes instaladas en Vagrant
+dev-forge box remove olorinj/dev-forge-linux   # Eliminar una box instalada en Vagrant
+dev-forge box publish linux --version 1.0.0    # Publicar box en GitHub Releases (limpia .part* automáticamente; --keep-parts para conservarlas)
 ```
 
 ### 3. Validación de salud y pruebas del entorno (`test-vm`)
