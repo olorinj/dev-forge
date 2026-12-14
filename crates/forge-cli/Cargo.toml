@@ -1,6 +1,6 @@
 [package]
 name = "dev-forge-cli"
-version = "3.0.3"
+version = "3.0.4"
 edition = "2021"
 description = "Universal multi-language headless build forge orchestrator - Core CLI"
 authors = ["dev-forge team"]

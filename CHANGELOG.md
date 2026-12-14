@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.4] - 2026-12-14
+
+### Fixed
+- **Empaquetado Windows MSI y GUI en `.github/workflows/release.yml`**:
+  - Corregido el error `LGHT0103` (`light.exe` exit code 103) en `cargo-wix` pasando `--target ${{ matrix.target }} --nocapture` y separando el staging de `dev-forge-gui-windows-x86_64.exe` del empaquetado `.msi`.
+- **Descarga robusta en `install.ps1`**:
+  - Uso prioritario de `curl.exe -fsSL --retry 3` (nativo en Windows 10/11) con fallback a `Invoke-WebRequest` para evitar cortes de conexión en PowerShell 5.1 con redirecciones de GitHub Releases.
+
 ## [3.0.3] - 2026-12-14
 
 ### Fixed
