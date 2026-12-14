@@ -1001,12 +1001,17 @@ pub fn execute_install_from_github(machine: &str, repo: &str, version: &str) -> 
             repo, tag, base_box_name
         );
 
+        let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
         // Intentar descargar archivo único primero
         log_info(&format!("Descargando {}...", base_box_name));
-        let status = Command::new("curl")
+        let status = Command::new(curl_bin)
             .args([
                 "-f",
                 "-L",
+                "--retry",
+                "3",
+                "--retry-delay",
+                "2",
                 "-o",
                 &final_box_path.to_string_lossy(),
                 &single_url,
@@ -1031,8 +1036,18 @@ pub fn execute_install_from_github(machine: &str, repo: &str, version: &str) -> 
                 let part_dest = download_dir.join(&part_name);
 
                 log_info(&format!("Descargando volumen: {}...", part_name));
-                let p_status = Command::new("curl")
-                    .args(["-f", "-L", "-o", &part_dest.to_string_lossy(), &part_url])
+                let p_status = Command::new(curl_bin)
+                    .args([
+                        "-f",
+                        "-L",
+                        "--retry",
+                        "3",
+                        "--retry-delay",
+                        "2",
+                        "-o",
+                        &part_dest.to_string_lossy(),
+                        &part_url,
+                    ])
                     .status();
 
                 if let Ok(s) = p_status {

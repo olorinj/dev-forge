@@ -81,6 +81,22 @@ pub fn join_powershell_commands(commands: &[&str]) -> String {
     combined
 }
 
+const EMBEDDED_VAGRANTFILE: &str = include_str!("../../../Vagrantfile");
+
+fn ensure_runtime_forge_dir() -> PathBuf {
+    let runtime_dir = crate::config::get_user_config_dir().join("runtime");
+    let _ = std::fs::create_dir_all(&runtime_dir);
+    let vf_path = runtime_dir.join("Vagrantfile");
+    let needs_write = match std::fs::read_to_string(&vf_path) {
+        Ok(existing) => existing != EMBEDDED_VAGRANTFILE,
+        Err(_) => true,
+    };
+    if needs_write {
+        let _ = std::fs::write(&vf_path, EMBEDDED_VAGRANTFILE);
+    }
+    runtime_dir
+}
+
 pub fn is_dev_forge_root(p: &Path) -> bool {
     p.join("Vagrantfile").is_file()
         && (p.join("provision/ansible/linux.yml").is_file()
@@ -125,7 +141,8 @@ pub fn get_forge_dir() -> PathBuf {
         }
     }
 
-    PathBuf::from(".")
+    // 5. Standalone runtime directory with embedded Vagrantfile (~/.dev-forge/runtime)
+    ensure_runtime_forge_dir()
 }
 
 pub fn run_vagrant_streaming(args: &[&str], envs: &[(&str, &str)]) -> Result<bool> {
@@ -261,8 +278,45 @@ pub fn ensure_vdi_disk_format(machine: &str) -> Result<()> {
     Ok(())
 }
 
+fn is_vagrant_box_installed(box_tag: &str) -> bool {
+    if let Ok(out) = Command::new("vagrant").args(["box", "list"]).output() {
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            return stdout.lines().any(|line| {
+                line.split_whitespace()
+                    .next()
+                    .map(|name| name == box_tag)
+                    .unwrap_or(false)
+            });
+        }
+    }
+    false
+}
+
+fn ensure_machine_box_installed(machine: &str) -> Result<()> {
+    let (normalized, canonical_tag) = match machine {
+        "linux" | "forge-linux" => ("forge-linux", "olorinj/dev-forge-linux"),
+        "windows" | "forge-windows" => ("forge-windows", "olorinj/dev-forge-windows"),
+        "runner" | "forge-runner" => ("forge-runner", "olorinj/dev-forge-runner"),
+        _ => return Ok(()),
+    };
+
+    if is_vagrant_box_installed(canonical_tag) {
+        return Ok(());
+    }
+
+    log_info(&format!(
+        "La box '{}' no esta instalada en Vagrant. Descargando automaticamente desde GitHub Releases (v1.0.0)...",
+        canonical_tag.cyan().bold()
+    ));
+    let repo = crate::box_mgr::resolve_target_repo(None)?;
+    crate::box_mgr::execute_install_from_github(normalized, &repo, "1.0.0")?;
+    Ok(())
+}
+
 pub fn cmd_up(machine: &str, provision: bool) -> Result<()> {
     crate::config::load_host_profile()?;
+    ensure_machine_box_installed(machine)?;
     ensure_mutual_exclusion(machine)?;
     let mut args = vec!["up", machine];
     if provision {
