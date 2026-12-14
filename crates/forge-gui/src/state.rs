@@ -628,14 +628,28 @@ pub fn probe_environment_snapshot() -> EnvironmentSnapshot {
     }
 }
 
+#[cfg(windows)]
+fn hide_console_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_console_window(_cmd: &mut Command) {}
+
 fn run_vbox_list(sub: &str) -> Vec<String> {
-    let out = if cfg!(unix) {
-        Command::new("timeout")
-            .args(["2", "VBoxManage", "list", sub])
-            .output()
+    let mut cmd = if cfg!(unix) {
+        let mut c = Command::new("timeout");
+        c.args(["2", "VBoxManage", "list", sub]);
+        c
     } else {
-        Command::new("VBoxManage").args(["list", sub]).output()
+        let mut c = Command::new("VBoxManage");
+        c.args(["list", sub]);
+        c
     };
+    hide_console_window(&mut cmd);
+    let out = cmd.output();
     if let Ok(o) = out {
         if o.status.success() {
             return String::from_utf8_lossy(&o.stdout)
@@ -649,13 +663,17 @@ fn run_vbox_list(sub: &str) -> Vec<String> {
 
 fn probe_vagrant_boxes() -> Vec<String> {
     let mut results = Vec::new();
-    let out = if cfg!(unix) {
-        Command::new("timeout")
-            .args(["3", "vagrant", "box", "list"])
-            .output()
+    let mut cmd = if cfg!(unix) {
+        let mut c = Command::new("timeout");
+        c.args(["3", "vagrant", "box", "list"]);
+        c
     } else {
-        Command::new("vagrant").args(["box", "list"]).output()
+        let mut c = Command::new("vagrant");
+        c.args(["box", "list"]);
+        c
     };
+    hide_console_window(&mut cmd);
+    let out = cmd.output();
     if let Ok(o) = out {
         if o.status.success() {
             for line in String::from_utf8_lossy(&o.stdout).lines() {
@@ -806,6 +824,7 @@ impl RunningTask {
         })?;
 
         let mut cmd = Command::new(&cli_bin);
+        hide_console_window(&mut cmd);
         cmd.args(&args)
             .env("DEV_FORGE_LANG", lang_code)
             .stdout(Stdio::piped())

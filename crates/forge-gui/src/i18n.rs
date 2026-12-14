@@ -103,7 +103,10 @@ impl Language {
 
         #[cfg(target_os = "windows")]
         {
-            if let Ok(out) = std::process::Command::new("powershell")
+            use std::os::windows::process::CommandExt;
+            let mut cmd = std::process::Command::new("powershell");
+            cmd.creation_flags(0x0800_0000);
+            if let Ok(out) = cmd
                 .args([
                     "-NoProfile",
                     "-NonInteractive",
