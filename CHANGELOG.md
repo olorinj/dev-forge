@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.3] - 2026-12-14
+
+### Fixed
+- **Instalador remoto de Windows (`install.ps1` vía `irm ... | iex`)**:
+  - Eliminado BOM UTF-8 y caracteres no-ASCII que provocaban error de comando `[Console]::OutputEncoding` en PowerShell 5.1 al ejecutar vía `irm | iex`.
+  - Protegido `Split-Path` cuando `$MyInvocation.MyCommand.Path` es `$null` en ejecución remota, así como `$UserPath` nulo.
+  - Si se ejecuta desde clon local sin `cargo`, ahora descarga automáticamente los binarios precompilados desde GitHub Releases en lugar de dejar un `dev-forge.cmd` roto apuntando a un `dev-forge.exe` inexistente.
+  - Los wrappers `.cmd` solo se generan para los ejecutables realmente presentes.
+- **Lanzador shim en Windows (`dev-forge-windows-x86_64.exe`)**:
+  - `forge-shim` ahora también detecta binarios hermanos con nombre de asset de release (p. ej. `dev-forge-gui-windows-x86_64.exe` y `dev-forge-cli-windows-x86_64.exe`) en el mismo directorio, permitiendo lanzar la GUI sin renombrar los archivos descargados.
+- **Pipeline de Release CI/CD (`.github/workflows/release.yml`) y empaquetado Windows MSI**:
+  - Corregido el error de validación YAML de GitHub Actions al mover `secrets.TRUSTED_SIGNING_ENDPOINT` a `env:` a nivel de job.
+  - Sustituido el runner retirado `macos-13` (que bloqueaba `build-cli` durante 24h) por `macos-latest` y desacoplado `build-gui` de `needs: build-cli` para que la GUI y el instalador `.msi` de Windows se compilen y publiquen en paralelo.
+  - Corregido el empaquetado `cargo-wix` en Windows (`license = "MIT"`, instalación automática de WiX Toolset v3 si falta, copia del binario a `target/release/` y flag `--package dev-forge-gui`).
+
 ## [3.0.2] - 2026-12-13
 
 ### Added
