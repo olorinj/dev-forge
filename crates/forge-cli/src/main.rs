@@ -148,6 +148,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Commands::Halt { machine, force } => {
             vagrant::cmd_halt(machine.as_deref(), force)?;
         }
+        Commands::Destroy { machine, yes } => {
+            vagrant::cmd_destroy(&machine, yes)?;
+        }
         Commands::Provision { machine } => {
             vagrant::cmd_provision(machine.as_deref())?;
         }

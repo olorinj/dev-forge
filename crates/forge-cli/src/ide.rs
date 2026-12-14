@@ -70,10 +70,19 @@ pub fn run_ide(args: &IdeArgs) -> Result<()> {
         tr.ide_launching_vscode,
         host_alias.cyan()
     ));
-    match Command::new("code")
-        .args(["--folder-uri", &remote_uri])
-        .spawn()
-    {
+
+    let code_cmd = find_vscode_executable();
+    let launch_res = if let Some(ref bin) = code_cmd {
+        Command::new(bin)
+            .args(["--folder-uri", &remote_uri])
+            .spawn()
+    } else {
+        Command::new("code")
+            .args(["--folder-uri", &remote_uri])
+            .spawn()
+    };
+
+    match launch_res {
         Ok(_) => {
             log_ok(tr.ide_vscode_launched);
         }
@@ -113,6 +122,57 @@ fn parse_ssh_config(raw: &str) -> Result<(String, String, String, String)> {
     }
 
     Ok((hostname, port, user, key_path))
+}
+
+fn find_vscode_executable() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        if let Ok(path_var) = std::env::var("PATH") {
+            for dir in std::env::split_paths(&path_var) {
+                for name in ["code.cmd", "code.exe", "code-insiders.cmd"] {
+                    let cand = dir.join(name);
+                    if cand.is_file() {
+                        return Some(cand);
+                    }
+                }
+            }
+        }
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            for rel in [
+                r"Programs\Microsoft VS Code\bin\code.cmd",
+                r"Programs\Microsoft VS Code Insiders\bin\code-insiders.cmd",
+            ] {
+                let cand = PathBuf::from(&local_app).join(rel);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+        for fixed in [
+            r"C:\Program Files\Microsoft VS Code\bin\code.cmd",
+            r"C:\Program Files (x86)\Microsoft VS Code\bin\code.cmd",
+        ] {
+            let cand = PathBuf::from(fixed);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(path_var) = std::env::var("PATH") {
+            for dir in std::env::split_paths(&path_var) {
+                for name in ["code", "code-insiders"] {
+                    let cand = dir.join(name);
+                    if cand.is_file() {
+                        return Some(cand);
+                    }
+                }
+            }
+        }
+        None
+    }
 }
 
 fn update_ssh_config(

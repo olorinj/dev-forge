@@ -8,11 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [3.0.6] - 2026-12-14
 
 ### Added
+- **Soporte nativo de proyectos GUI Rust `egui` / `eframe` (Linux y Windows)**:
+  - Detección automática en `forge-cli` (`ProjectType::RustEgui`) y `forge-gui` tanto para proyectos `egui`/`eframe` de crate único como workspaces multibinario (CLI + GUI).
+  - Soporte completo de `--component all|cli|gui|test` en `forge-linux` y `forge-windows`, generando binarios portables (`<gui_bin>-linux-x86_64`, `<gui_bin>-windows-x86_64.exe`) y empaquetado nativo opcional (`.deb`, `.rpm`, `.AppImage` y `.msi` en `--package all`).
+  - Añadidas dependencias gráficas X11/Wayland/OpenGL (`libxkbcommon-dev`, `libwayland-dev`, `libxcb-*`, `libgl1-mesa-dev`, `libegl1-mesa-dev`, `libfontconfig1-dev`) en `provision/ansible/linux.yml` y verificación idempotente previa al build para compatibilidad con boxes `v1.0.0` existentes.
 - **Selección explícita del origen de la box al arrancar una VM (CLI y GUI)**:
   - **CLI (`dev-forge up <vm> [--box-source ask|github|build]`)**: si la box canónica (`olorinj/dev-forge-*`) aún no está instalada en Vagrant y hay terminal interactiva, pregunta al usuario si desea descargar la box precompilada desde GitHub Releases (`[1]`, recomendado) o crear y aprovisionar la VM localmente desde cero (`[2]`).
   - **GUI (`dev-forge-gui`)**: al pulsar **Arrancar VM** cuando la box no aparece instalada en Vagrant, muestra un diálogo modal (traducido a `es`, `en`, `zh`, `de` y `fr`) con las opciones **Descargar desde GitHub (Recomendado)**, **Crear / aprovisionar localmente** y **Cancelar**.
 
 ### Fixed
+- **Resolución de VS Code (`code.cmd`) y VirtualBox (`VBoxManage.exe`) en Windows**:
+  - `dev-forge ide` resuelve ahora `code.cmd` / `code-insiders.cmd` en `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\` y `C:\Program Files\Microsoft VS Code\bin\` en Windows.
+  - `dev-forge-gui` resuelve `VBoxManage.exe` en `%VBOX_MSI_INSTALL_PATH%` y `C:\Program Files\Oracle\VirtualBox\VBoxManage.exe`, mostrando correctamente el estado real de las VMs en ejecución.
+- **Limpieza de barra duplicada y CRUD completo de VMs y Boxes en CLI y GUI**:
+  - Eliminada la duplicación de controles de máquina en la barra secundaria de **Máquinas** (dejando **Detener todas** y **Refrescar**).
+  - Añadidos `dev-forge destroy <vm>` y `dev-forge box remove <name>` en CLI, junto con acciones de eliminación de VMs, boxes de Vagrant y archivos `.box` locales con confirmación modal en la GUI.
 - **Arranque standalone sin carpeta `provision/` (`Vagrantfile`)**:
   - Condicionados los bloques `vm.provision` de `forge-linux`, `forge-windows` y `forge-runner` con `if File.exist?(...)` para que Vagrant no falle validando rutas de aprovisionamiento inexistentes en instalaciones standalone (`~/.dev-forge/runtime/`) al usar boxes precompiladas.
 

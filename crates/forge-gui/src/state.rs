@@ -397,8 +397,12 @@ impl DetectedProject {
         let has_cmake = path.join("CMakeLists.txt").is_file();
         let has_pkg_json = path.join("package.json").is_file();
 
+        let has_egui = has_cargo && !has_tauri && detect_rust_egui_stack(path);
+
         let stack = if has_cargo && has_tauri {
             "Rust + Tauri (Desktop GUI)".to_string()
+        } else if has_egui {
+            "Rust + egui/eframe (Desktop GUI)".to_string()
         } else if has_cargo {
             "Rust (Cargo)".to_string()
         } else if has_pyproject {
@@ -424,6 +428,57 @@ impl DetectedProject {
             artifacts,
         }
     }
+}
+
+fn detect_rust_egui_stack(path: &Path) -> bool {
+    let check_manifest = |manifest: &Path| -> bool {
+        let Ok(content) = std::fs::read_to_string(manifest) else {
+            return false;
+        };
+        let Ok(val) = toml::from_str::<toml::Value>(&content) else {
+            return false;
+        };
+        if let Some(deps) = val.get("dependencies").and_then(|v| v.as_table()) {
+            if deps.contains_key("eframe") || deps.contains_key("egui") {
+                return true;
+            }
+        }
+        false
+    };
+
+    let root_manifest = path.join("Cargo.toml");
+    if check_manifest(&root_manifest) {
+        return true;
+    }
+
+    let Ok(content) = std::fs::read_to_string(&root_manifest) else {
+        return false;
+    };
+    let Ok(val) = toml::from_str::<toml::Value>(&content) else {
+        return false;
+    };
+    let Some(members) = val
+        .get("workspace")
+        .and_then(|w| w.get("members"))
+        .and_then(|m| m.as_array())
+    else {
+        return false;
+    };
+
+    for m in members.iter().filter_map(|v| v.as_str()) {
+        if let Some(prefix) = m.strip_suffix("/*") {
+            if let Ok(entries) = std::fs::read_dir(path.join(prefix)) {
+                for entry in entries.flatten() {
+                    if check_manifest(&entry.path().join("Cargo.toml")) {
+                        return true;
+                    }
+                }
+            }
+        } else if check_manifest(&path.join(m).join("Cargo.toml")) {
+            return true;
+        }
+    }
+    false
 }
 
 fn extract_version(path: &Path) -> Option<String> {
@@ -638,13 +693,44 @@ fn hide_console_window(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn hide_console_window(_cmd: &mut Command) {}
 
+fn find_vboxmanage_binary() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Ok(path_var) = std::env::var("PATH") {
+            for dir in std::env::split_paths(&path_var) {
+                let cand = dir.join("VBoxManage.exe");
+                if cand.is_file() {
+                    return cand;
+                }
+            }
+        }
+        if let Ok(msi_path) = std::env::var("VBOX_MSI_INSTALL_PATH") {
+            let cand = PathBuf::from(msi_path).join("VBoxManage.exe");
+            if cand.is_file() {
+                return cand;
+            }
+        }
+        for fixed in [
+            r"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe",
+            r"C:\Program Files (x86)\Oracle\VirtualBox\VBoxManage.exe",
+        ] {
+            let cand = PathBuf::from(fixed);
+            if cand.is_file() {
+                return cand;
+            }
+        }
+    }
+    PathBuf::from("VBoxManage")
+}
+
 fn run_vbox_list(sub: &str) -> Vec<String> {
+    let vbox = find_vboxmanage_binary();
     let mut cmd = if cfg!(unix) {
         let mut c = Command::new("timeout");
         c.args(["2", "VBoxManage", "list", sub]);
         c
     } else {
-        let mut c = Command::new("VBoxManage");
+        let mut c = Command::new(&vbox);
         c.args(["list", sub]);
         c
     };

@@ -86,6 +86,13 @@ struct ScreenshotHarness {
     waiting_capture: bool,
 }
 
+#[derive(Debug, Clone)]
+enum PendingDeleteAction {
+    DestroyVm(String),
+    RemoveVagrantBox(String),
+    DeleteBoxFile(PathBuf),
+}
+
 pub struct ForgeGuiApp {
     prefs: GuiPreferences,
     active_lang: Language,
@@ -120,6 +127,7 @@ pub struct ForgeGuiApp {
     anvil_texture: Option<TextureHandle>,
     folder_picker: Option<FolderPickerState>,
     pending_box_source_vm: Option<String>,
+    pending_delete: Option<PendingDeleteAction>,
     screenshot_harness: Option<ScreenshotHarness>,
 }
 
@@ -184,6 +192,7 @@ impl ForgeGuiApp {
             anvil_texture,
             folder_picker: None,
             pending_box_source_vm: None,
+            pending_delete: None,
             screenshot_harness,
         };
 
@@ -636,42 +645,11 @@ impl ForgeGuiApp {
                     }
 
                     ActiveTab::Vms => {
-                        for vm in ["forge-linux", "forge-windows", "forge-runner"] {
-                            if ui.selectable_label(self.selected_vm == vm, vm).clicked() {
-                                self.selected_vm = vm.to_string();
-                            }
-                        }
-                        ui.separator();
-                        let vm = self.selected_vm.clone();
                         if ui
-                            .add_enabled(!busy, egui::Button::new(tr.vm_up_btn))
+                            .add_enabled(!busy, egui::Button::new(tr.vm_halt_all_btn))
                             .clicked()
                         {
-                            self.request_vm_up(&vm, ctx);
-                        }
-                        if ui
-                            .add_enabled(!busy, egui::Button::new(tr.vm_halt_btn))
-                            .clicked()
-                        {
-                            self.start_cli_task("halt", vec!["halt".into(), vm.clone()], ctx);
-                        }
-                        if ui
-                            .add_enabled(!busy, egui::Button::new(tr.vm_compact_btn))
-                            .clicked()
-                        {
-                            self.start_cli_task("compact", vec!["compact".into(), vm.clone()], ctx);
-                        }
-                        if ui
-                            .add_enabled(!busy, egui::Button::new(tr.vm_ide_btn))
-                            .clicked()
-                        {
-                            let args = build_ide_args(
-                                &vm,
-                                &self.prefs.ide_profile,
-                                &self.project.path,
-                                self.prefs.ide_no_launch,
-                            );
-                            self.start_cli_task("ide", args, ctx);
+                            self.start_cli_task("halt", vec!["halt".into()], ctx);
                         }
                         if ui.button(tr.refresh_btn).clicked() {
                             self.trigger_env_refresh(ctx.clone());
@@ -1173,6 +1151,19 @@ impl ForgeGuiApp {
                         self.selected_vm = vm.slug.to_string();
                         self.start_cli_task("compact", vec!["compact".into(), vm.slug.into()], ctx);
                     }
+                    if ui
+                        .add_enabled(
+                            !busy,
+                            egui::Button::new(
+                                RichText::new(tr.vm_destroy_btn).color(tokens.error_fg),
+                            ),
+                        )
+                        .clicked()
+                    {
+                        self.selected_vm = vm.slug.to_string();
+                        self.pending_delete =
+                            Some(PendingDeleteAction::DestroyVm(vm.slug.to_string()));
+                    }
                 });
             });
             ui.add_space(10.0);
@@ -1436,6 +1427,20 @@ impl ForgeGuiApp {
                                 }
 
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui
+                                        .add_enabled(
+                                            !busy,
+                                            egui::Button::new(
+                                                RichText::new(tr.delete_btn).color(tokens.error_fg),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.pending_delete =
+                                            Some(PendingDeleteAction::DeleteBoxFile(
+                                                arch.full_path.clone(),
+                                            ));
+                                    }
                                     let vm_target = arch
                                         .inferred_machine
                                         .clone()
@@ -1493,13 +1498,33 @@ impl ForgeGuiApp {
             if self.env_snapshot.boxes.is_empty() {
                 ui.label(RichText::new(tr.boxes_none).color(tokens.text_secondary));
             } else {
-                for b in &self.env_snapshot.boxes {
-                    ui.label(
-                        RichText::new(format!("• {b}"))
-                            .monospace()
-                            .size(12.5)
-                            .color(tokens.text_primary),
-                    );
+                let boxes_clone = self.env_snapshot.boxes.clone();
+                for b in &boxes_clone {
+                    let box_name = b.split_whitespace().next().unwrap_or("").to_string();
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("• {b}"))
+                                .monospace()
+                                .size(12.5)
+                                .color(tokens.text_primary),
+                        );
+                        if !box_name.is_empty() {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add_enabled(
+                                        !busy,
+                                        egui::Button::new(
+                                            RichText::new(tr.delete_btn).color(tokens.error_fg),
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    self.pending_delete =
+                                        Some(PendingDeleteAction::RemoveVagrantBox(box_name));
+                                }
+                            });
+                        }
+                    });
                 }
             }
         });
@@ -1845,6 +1870,85 @@ impl ForgeGuiApp {
         }
     }
 
+    fn render_delete_confirm_modal(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
+        let Some(action) = self.pending_delete.clone() else {
+            return;
+        };
+        let tr = self.active_lang.tr();
+        let target_label = match &action {
+            PendingDeleteAction::DestroyVm(vm) => format!("VM: {vm}"),
+            PendingDeleteAction::RemoveVagrantBox(name) => format!("Vagrant box: {name}"),
+            PendingDeleteAction::DeleteBoxFile(path) => format!("File: {}", path.display()),
+        };
+
+        let mut close_modal = false;
+        let mut confirmed = false;
+
+        egui::Window::new(tr.confirm_delete_title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .fixed_size(egui::vec2(440.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(&target_label)
+                        .monospace()
+                        .size(13.0)
+                        .color(tokens.text_strong),
+                );
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(
+                            RichText::new(tr.confirm_delete_btn)
+                                .strong()
+                                .color(tokens.error_fg),
+                        )
+                        .clicked()
+                    {
+                        confirmed = true;
+                        close_modal = true;
+                    }
+                    if ui.button(tr.cancel_btn).clicked() {
+                        close_modal = true;
+                    }
+                });
+            });
+
+        if close_modal {
+            self.pending_delete = None;
+        }
+        if confirmed {
+            match action {
+                PendingDeleteAction::DestroyVm(vm) => {
+                    self.start_cli_task("destroy", vec!["destroy".into(), vm, "--yes".into()], ctx);
+                }
+                PendingDeleteAction::RemoveVagrantBox(name) => {
+                    self.start_cli_task(
+                        "box remove",
+                        vec!["box".into(), "remove".into(), name],
+                        ctx,
+                    );
+                }
+                PendingDeleteAction::DeleteBoxFile(path) => match std::fs::remove_file(&path) {
+                    Ok(_) => {
+                        let sha = PathBuf::from(format!("{}.sha256", path.display()));
+                        let _ = std::fs::remove_file(&sha);
+                        self.logs
+                            .push(format!("[OK] Archivo eliminado: {}", path.display()));
+                        self.box_archives = scan_box_archives(Path::new(&self.prefs.box_out_dir));
+                    }
+                    Err(e) => {
+                        self.logs.push(format!(
+                            "[ERROR] No se pudo eliminar {}: {e}",
+                            path.display()
+                        ));
+                    }
+                },
+            }
+        }
+    }
+
     fn render_folder_picker_modal(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
         let Some(mut picker) = self.folder_picker.take() else {
             return;
@@ -1994,6 +2098,7 @@ impl eframe::App for ForgeGuiApp {
         self.render_contextual_help_modal(ctx, tokens);
         self.render_folder_picker_modal(ctx, tokens);
         self.render_box_source_modal(ctx, tokens);
+        self.render_delete_confirm_modal(ctx, tokens);
     }
 }
 

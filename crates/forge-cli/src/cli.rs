@@ -47,6 +47,16 @@ pub enum Commands {
         force: bool,
     },
 
+    /// Stop and delete a virtual machine from VirtualBox and Vagrant
+    Destroy {
+        /// Specific VM to destroy (forge-linux | forge-windows | forge-runner)
+        machine: String,
+
+        /// Skip interactive confirmation
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
+
     /// Re-provision build tools and packages inside the virtual machines
     Provision {
         /// Specific VM to provision (forge-linux | forge-windows)
@@ -409,6 +419,12 @@ pub enum BoxAction {
 
     /// List all dev-forge boxes installed locally in Vagrant
     List,
+
+    /// Remove an installed Vagrant box by name
+    Remove {
+        /// Box name in Vagrant (e.g. olorinj/dev-forge-linux)
+        name: String,
+    },
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
