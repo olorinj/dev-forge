@@ -49,6 +49,15 @@ pub fn run_ide(args: &IdeArgs) -> Result<()> {
 
     // 4. Inject .vscode profile into workspace directory if present
     let workspace_path = args.project.clone().unwrap_or_else(|| PathBuf::from("."));
+    let canonical_ws = workspace_path
+        .canonicalize()
+        .unwrap_or_else(|_| workspace_path.clone());
+    let clean_ws = canonical_ws.display().to_string();
+    let clean_ws = clean_ws.strip_prefix(r"\\?\").unwrap_or(&clean_ws);
+    log_info(&format!(
+        "Workspace local (Host): {}  ⇄  VM: /workspace",
+        clean_ws.cyan().bold()
+    ));
     if workspace_path.is_dir() {
         inject_vscode_profile(&workspace_path, args.profile)?;
         mount_workspace_for_ide(machine, &workspace_path, &forge_dir);

@@ -1,6 +1,14 @@
 use std::path::Path;
 use sysinfo::{Disks, System};
 
+fn default_runner_cpus() -> usize {
+    2
+}
+
+fn default_runner_mem_mb() -> u64 {
+    4096
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HostProfile {
     pub os: String,
@@ -16,6 +24,10 @@ pub struct HostProfile {
     pub linux_mem_mb: u64,
     pub windows_cpus: usize,
     pub windows_mem_mb: u64,
+    #[serde(default = "default_runner_cpus")]
+    pub runner_cpus: usize,
+    #[serde(default = "default_runner_mem_mb")]
+    pub runner_mem_mb: u64,
 }
 
 impl HostProfile {
@@ -70,6 +82,8 @@ impl HostProfile {
             linux_mem_mb: calc_ram_mb,
             windows_cpus: calc_vcpus,
             windows_mem_mb: calc_ram_mb,
+            runner_cpus: calc_vcpus,
+            runner_mem_mb: calc_ram_mb,
         }
     }
 }

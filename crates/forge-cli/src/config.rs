@@ -43,10 +43,25 @@ pub fn save_host_profile(profile: &HostProfile) -> Result<()> {
     std::fs::create_dir_all(&config_dir)
         .with_context(|| format!("Failed to create config directory at {:?}", config_dir))?;
 
-    // 1. Save Master TOML: ~/.dev-forge/config.toml
-    let toml_str =
-        toml::to_string_pretty(profile).context("Failed to serialize host profile to TOML")?;
+    // 1. Save Master TOML: ~/.dev-forge/config.toml (merge into existing table to preserve [gui] etc.)
     let toml_path = get_toml_path();
+    let mut root_table = if toml_path.is_file() {
+        std::fs::read_to_string(&toml_path)
+            .ok()
+            .and_then(|raw| toml::from_str::<toml::Table>(&raw).ok())
+            .unwrap_or_default()
+    } else {
+        toml::Table::new()
+    };
+    let profile_val =
+        toml::Value::try_from(profile).context("Failed to serialize host profile to TOML")?;
+    if let toml::Value::Table(profile_table) = profile_val {
+        for (k, v) in profile_table {
+            root_table.insert(k, v);
+        }
+    }
+    let toml_str =
+        toml::to_string_pretty(&root_table).context("Failed to serialize merged config.toml")?;
     std::fs::write(&toml_path, toml_str)
         .with_context(|| format!("Failed to write config.toml at {:?}", toml_path))?;
 
@@ -77,6 +92,8 @@ FORGE_LINUX_CPUS={linux_cpus}
 FORGE_LINUX_MEM={linux_mem}
 FORGE_WIN_CPUS={win_cpus}
 FORGE_WIN_MEM={win_mem}
+FORGE_RUNNER_CPUS={runner_cpus}
+FORGE_RUNNER_MEM={runner_mem}
 
 # Almacenamiento de Discos Virtuales en el Host
 FORGE_VBOX_FOLDER="{vbox_folder}"
@@ -90,6 +107,8 @@ FORGE_VBOX_FOLDER="{vbox_folder}"
         linux_mem = profile.linux_mem_mb,
         win_cpus = profile.windows_cpus,
         win_mem = profile.windows_mem_mb,
+        runner_cpus = profile.runner_cpus,
+        runner_mem = profile.runner_mem_mb,
         vbox_folder = profile.vbox_folder
     );
 
@@ -160,6 +179,7 @@ struct StructuredHost {
 struct StructuredVirt {
     linux: Option<VmConfig>,
     windows: Option<VmConfig>,
+    runner: Option<VmConfig>,
 }
 
 #[derive(serde::Deserialize)]
@@ -182,6 +202,7 @@ fn parse_structured_toml(content: &str) -> Option<HostProfile> {
     });
     let v_linux = s.virtualization.as_ref().and_then(|v| v.linux.as_ref());
     let v_win = s.virtualization.as_ref().and_then(|v| v.windows.as_ref());
+    let v_runner = s.virtualization.as_ref().and_then(|v| v.runner.as_ref());
 
     let physical_cores = h.physical_cores.unwrap_or(4);
     let logical_cores = h.logical_cores.unwrap_or(physical_cores);
@@ -208,6 +229,8 @@ fn parse_structured_toml(content: &str) -> Option<HostProfile> {
         linux_mem_mb: v_linux.and_then(|l| l.memory_mb).unwrap_or(4096),
         windows_cpus: v_win.and_then(|w| w.cpus).unwrap_or(2),
         windows_mem_mb: v_win.and_then(|w| w.memory_mb).unwrap_or(4096),
+        runner_cpus: v_runner.and_then(|r| r.cpus).unwrap_or(2),
+        runner_mem_mb: v_runner.and_then(|r| r.memory_mb).unwrap_or(4096),
     })
 }
 
@@ -225,6 +248,8 @@ fn parse_env_file(path: &std::path::Path) -> Result<HostProfile> {
     let mut linux_mem_mb = 5120;
     let mut windows_cpus = 2;
     let mut windows_mem_mb = 5120;
+    let mut runner_cpus = 2;
+    let mut runner_mem_mb = 4096;
 
     for line in content.lines() {
         let line = line.trim();
@@ -251,6 +276,8 @@ fn parse_env_file(path: &std::path::Path) -> Result<HostProfile> {
             "FORGE_LINUX_MEM" => linux_mem_mb = v.parse().unwrap_or(5120),
             "FORGE_WIN_CPUS" => windows_cpus = v.parse().unwrap_or(2),
             "FORGE_WIN_MEM" => windows_mem_mb = v.parse().unwrap_or(5120),
+            "FORGE_RUNNER_CPUS" => runner_cpus = v.parse().unwrap_or(2),
+            "FORGE_RUNNER_MEM" => runner_mem_mb = v.parse().unwrap_or(4096),
             _ => {}
         }
     }
@@ -268,6 +295,8 @@ fn parse_env_file(path: &std::path::Path) -> Result<HostProfile> {
         linux_mem_mb,
         windows_cpus,
         windows_mem_mb,
+        runner_cpus,
+        runner_mem_mb,
     })
 }
 
@@ -285,6 +314,8 @@ pub fn export_profile_env(profile: &HostProfile) {
     std::env::set_var("FORGE_LINUX_MEM", profile.linux_mem_mb.to_string());
     std::env::set_var("FORGE_WIN_CPUS", profile.windows_cpus.to_string());
     std::env::set_var("FORGE_WIN_MEM", profile.windows_mem_mb.to_string());
+    std::env::set_var("FORGE_RUNNER_CPUS", profile.runner_cpus.to_string());
+    std::env::set_var("FORGE_RUNNER_MEM", profile.runner_mem_mb.to_string());
 }
 
 pub fn get_recent_projects_path() -> PathBuf {

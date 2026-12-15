@@ -676,12 +676,201 @@ pub struct DiskMountInfo {
     pub is_network: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmResourceSpec {
+    pub cpus: usize,
+    pub ram_mb: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct HostHardwareLimits {
+    pub physical_cores: usize,
+    pub logical_cores: usize,
+    pub total_ram_gb: u64,
+    pub rec_cpus: usize,
+    pub rec_ram_mb: u64,
+    pub max_ram_mb: u64,
+}
+
+impl Default for HostHardwareLimits {
+    fn default() -> Self {
+        Self {
+            physical_cores: 4,
+            logical_cores: 8,
+            total_ram_gb: 16,
+            rec_cpus: 2,
+            rec_ram_mb: 4096,
+            max_ram_mb: 12288,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VmResourceConfig {
+    pub linux: VmResourceSpec,
+    pub windows: VmResourceSpec,
+    pub runner: VmResourceSpec,
+}
+
+impl VmResourceConfig {
+    pub fn from_recommended(limits: &HostHardwareLimits) -> Self {
+        let rec = VmResourceSpec {
+            cpus: limits.rec_cpus,
+            ram_mb: limits.rec_ram_mb,
+        };
+        Self {
+            linux: rec,
+            windows: rec,
+            runner: rec,
+        }
+    }
+
+    pub fn get(&self, slug: &str) -> VmResourceSpec {
+        match slug {
+            "forge-linux" => self.linux,
+            "forge-windows" => self.windows,
+            "forge-runner" => self.runner,
+            _ => self.linux,
+        }
+    }
+
+    pub fn get_mut(&mut self, slug: &str) -> Option<&mut VmResourceSpec> {
+        match slug {
+            "forge-linux" => Some(&mut self.linux),
+            "forge-windows" => Some(&mut self.windows),
+            "forge-runner" => Some(&mut self.runner),
+            _ => None,
+        }
+    }
+}
+
+pub fn probe_host_hardware_limits() -> HostHardwareLimits {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_cpu_all();
+    sys.refresh_memory();
+
+    let physical_cores = sys.physical_core_count().unwrap_or(2).max(1);
+    let logical_cores = sys.cpus().len().max(physical_cores);
+    let total_ram_gb = ((sys.total_memory() as f64) / (1024.0 * 1024.0 * 1024.0))
+        .round()
+        .max(4.0) as u64;
+
+    let rec_cpus = std::cmp::max(2, physical_cores / 2).min(logical_cores);
+    let rec_ram_mb = match total_ram_gb {
+        0..=8 => 3072,
+        9..=20 => 4096,
+        21..=40 => 8192,
+        41..=80 => 16384,
+        _ => ((total_ram_gb * 1024) / 3 / 512) * 512,
+    };
+    let max_ram_mb = (((total_ram_gb * 1024) * 3 / 4) / 512 * 512).max(2048);
+
+    HostHardwareLimits {
+        physical_cores,
+        logical_cores,
+        total_ram_gb,
+        rec_cpus,
+        rec_ram_mb,
+        max_ram_mb,
+    }
+}
+
+pub fn load_vm_resource_config(limits: &HostHardwareLimits) -> VmResourceConfig {
+    let mut cfg = VmResourceConfig::from_recommended(limits);
+    let toml_path = get_toml_path();
+    if let Ok(content) = std::fs::read_to_string(&toml_path) {
+        if let Ok(table) = content.parse::<toml::Table>() {
+            let get_usize = |k: &str| {
+                table
+                    .get(k)
+                    .and_then(|v| v.as_integer())
+                    .map(|n| n.max(1) as usize)
+            };
+            let get_u64 = |k: &str| {
+                table
+                    .get(k)
+                    .and_then(|v| v.as_integer())
+                    .map(|n| n.max(1024) as u64)
+            };
+
+            if let Some(c) = get_usize("linux_cpus") {
+                cfg.linux.cpus = c;
+            }
+            if let Some(m) = get_u64("linux_mem_mb") {
+                cfg.linux.ram_mb = m;
+            }
+            if let Some(c) = get_usize("windows_cpus") {
+                cfg.windows.cpus = c;
+            }
+            if let Some(m) = get_u64("windows_mem_mb") {
+                cfg.windows.ram_mb = m;
+            }
+            if let Some(c) = get_usize("runner_cpus") {
+                cfg.runner.cpus = c;
+            }
+            if let Some(m) = get_u64("runner_mem_mb") {
+                cfg.runner.ram_mb = m;
+            }
+            return cfg;
+        }
+    }
+
+    let env_path = get_user_config_dir().join("forge-host.env");
+    if let Ok(content) = std::fs::read_to_string(&env_path) {
+        for line in content.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                let v = v.trim().trim_matches('"').trim_matches('\'');
+                match k.trim() {
+                    "FORGE_LINUX_CPUS" => {
+                        if let Ok(n) = v.parse::<usize>() {
+                            cfg.linux.cpus = n.max(1);
+                        }
+                    }
+                    "FORGE_LINUX_MEM" => {
+                        if let Ok(n) = v.parse::<u64>() {
+                            cfg.linux.ram_mb = n.max(1024);
+                        }
+                    }
+                    "FORGE_WIN_CPUS" => {
+                        if let Ok(n) = v.parse::<usize>() {
+                            cfg.windows.cpus = n.max(1);
+                        }
+                    }
+                    "FORGE_WIN_MEM" => {
+                        if let Ok(n) = v.parse::<u64>() {
+                            cfg.windows.ram_mb = n.max(1024);
+                        }
+                    }
+                    "FORGE_RUNNER_CPUS" => {
+                        if let Ok(n) = v.parse::<usize>() {
+                            cfg.runner.cpus = n.max(1);
+                        }
+                    }
+                    "FORGE_RUNNER_MEM" => {
+                        if let Ok(n) = v.parse::<u64>() {
+                            cfg.runner.ram_mb = n.max(1024);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    cfg
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct EnvironmentSnapshot {
     pub vms: Vec<VmStatusCard>,
     pub boxes: Vec<String>,
     pub detected_box_dirs: Vec<PathBuf>,
     pub disks: Vec<DiskMountInfo>,
+    pub host_limits: HostHardwareLimits,
+    pub vm_resources: Option<VmResourceConfig>,
 }
 
 pub fn probe_environment_snapshot() -> EnvironmentSnapshot {
@@ -732,12 +921,16 @@ pub fn probe_environment_snapshot() -> EnvironmentSnapshot {
     let boxes = probe_vagrant_boxes();
     let detected_box_dirs = discover_box_directories();
     let disks = probe_local_disks();
+    let host_limits = probe_host_hardware_limits();
+    let vm_resources = Some(load_vm_resource_config(&host_limits));
 
     EnvironmentSnapshot {
         vms,
         boxes,
         detected_box_dirs,
         disks,
+        host_limits,
+        vm_resources,
     }
 }
 

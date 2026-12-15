@@ -6,7 +6,8 @@ use crate::state::{
     build_ide_args, is_safe_path_arg, load_preferences, load_recent_projects, open_in_file_manager,
     probe_environment_snapshot, reset_preferences, resolve_active_language, save_preferences,
     save_recent_project, scan_box_archives, BoundedLog, DetectedProject, EnvironmentSnapshot,
-    GuiPreferences, LocalBoxArchive, RunningTask, TaskEvent, VmState, IDE_PROFILES, MAX_LOG_LINES,
+    GuiPreferences, HostHardwareLimits, LocalBoxArchive, RunningTask, TaskEvent, VmResourceConfig,
+    VmState, IDE_PROFILES, MAX_LOG_LINES,
 };
 use crate::theme::{apply_theme, configure_fonts, ThemeTokens};
 use eframe::egui::{
@@ -35,6 +36,14 @@ enum BtnIntent {
     Secondary,
     DangerOutline,
     DangerSolid,
+}
+
+fn format_ram_gb(ram_mb: u64) -> String {
+    if ram_mb.is_multiple_of(1024) {
+        format!("{} GB", ram_mb / 1024)
+    } else {
+        format!("{:.1} GB", ram_mb as f64 / 1024.0)
+    }
 }
 
 fn styled_button(
@@ -196,6 +205,9 @@ pub struct ForgeGuiApp {
     // VMs & Boxes context
     selected_vm: String,
     env_snapshot: EnvironmentSnapshot,
+    vm_resources_saved: VmResourceConfig,
+    vm_resources_draft: VmResourceConfig,
+    vm_resources_synced: bool,
     box_archives: Vec<LocalBoxArchive>,
     snapshot_rx: Option<Receiver<EnvironmentSnapshot>>,
 
@@ -264,6 +276,9 @@ impl ForgeGuiApp {
             project,
             selected_vm: "forge-linux".to_string(),
             env_snapshot: EnvironmentSnapshot::default(),
+            vm_resources_saved: VmResourceConfig::from_recommended(&HostHardwareLimits::default()),
+            vm_resources_draft: VmResourceConfig::from_recommended(&HostHardwareLimits::default()),
+            vm_resources_synced: false,
             box_archives,
             snapshot_rx: None,
             running_task: None,
@@ -396,6 +411,15 @@ impl ForgeGuiApp {
                         self.refresh_box_archives();
                     }
                 }
+                if let Some(ref res) = snap.vm_resources {
+                    if !self.vm_resources_synced
+                        || self.vm_resources_draft == self.vm_resources_saved
+                    {
+                        self.vm_resources_draft = res.clone();
+                    }
+                    self.vm_resources_saved = res.clone();
+                    self.vm_resources_synced = true;
+                }
                 self.env_snapshot = snap;
                 self.snapshot_rx = None;
             }
@@ -419,6 +443,7 @@ impl ForgeGuiApp {
                 LastOutcome::Failed
             };
             self.project = DetectedProject::inspect(&self.project.path);
+            self.vm_resources_synced = false;
             self.trigger_env_refresh(ctx.clone());
         }
     }
@@ -1338,9 +1363,11 @@ impl ForgeGuiApp {
         ui.add_space(10.0);
 
         let vms = self.env_snapshot.vms.clone();
+        let limits = self.env_snapshot.host_limits.clone();
         for vm in vms {
             let is_running = vm.state == VmState::Running;
             let is_created = vm.state != VmState::NotCreated;
+            let saved_spec = self.vm_resources_saved.get(vm.slug);
             let (badge_col, badge_bg, badge_icon, badge_txt) = match vm.state {
                 VmState::Running => (
                     tokens.success_fg,
@@ -1384,6 +1411,18 @@ impl ForgeGuiApp {
                         RichText::new(format!("({})", vm.slug))
                             .monospace()
                             .color(tokens.text_secondary),
+                    );
+                    status_pill(
+                        ui,
+                        format!("⚡ {} vCPU", saved_spec.cpus),
+                        tokens.accent_fg,
+                        tinted_bg(tokens.accent_fg, 22),
+                    );
+                    status_pill(
+                        ui,
+                        format!("🧠 {}", format_ram_gb(saved_spec.ram_mb)),
+                        tokens.text_strong,
+                        tokens.bg_elevated,
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         status_pill(ui, format!("{badge_icon} {badge_txt}"), badge_col, badge_bg);
@@ -1462,6 +1501,188 @@ impl ForgeGuiApp {
                             Some(PendingDeleteAction::DestroyVm(vm.slug.to_string()));
                     }
                 });
+
+                // Per-VM CPU & RAM resource controls + Auto-tune rationale
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    egui::CollapsingHeader::new(
+                        RichText::new(tr.vm_resources_toggle)
+                            .size(12.5)
+                            .color(tokens.accent_fg)
+                            .strong(),
+                    )
+                    .id_salt(format!("vm_res_{}", vm.slug))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        ui.add_space(4.0);
+                        // Clear explanation of why auto-tune chose these defaults
+                        egui::Frame::NONE
+                            .fill(tokens.bg_subtle)
+                            .corner_radius(CornerRadius::same(6))
+                            .inner_margin(Margin::symmetric(10, 6))
+                            .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.label(
+                                    RichText::new(format!(
+                                        "ℹ Auto-tune: {} vCPU / {} (Host: {} físicos / {} lógicos, {} GB RAM) — {}",
+                                        limits.rec_cpus,
+                                        format_ram_gb(limits.rec_ram_mb),
+                                        limits.physical_cores,
+                                        limits.logical_cores,
+                                        limits.total_ram_gb,
+                                        tr.vm_autotune_why_body
+                                    ))
+                                    .size(12.0)
+                                    .color(tokens.text_secondary),
+                                );
+                            });
+
+                        ui.add_space(6.0);
+                        if let Some(draft) = self.vm_resources_draft.get_mut(vm.slug) {
+                            let max_cpus = limits.logical_cores.max(2);
+                            let max_ram = limits.max_ram_mb.max(2048);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new(tr.vm_cpus_label)
+                                        .color(tokens.text_strong)
+                                        .strong(),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut draft.cpus, 1..=max_cpus)
+                                        .suffix(" vCPU"),
+                                );
+                                ui.add_space(16.0);
+                                ui.label(
+                                    RichText::new(tr.vm_ram_label)
+                                        .color(tokens.text_strong)
+                                        .strong(),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut draft.ram_mb, 1024..=max_ram)
+                                        .step_by(512.0)
+                                        .suffix(" MB"),
+                                );
+                                ui.label(
+                                    RichText::new(format!("({})", format_ram_gb(draft.ram_mb)))
+                                        .monospace()
+                                        .size(12.0)
+                                        .color(tokens.text_secondary),
+                                );
+                            });
+
+                            let draft_val = *draft;
+                            let is_dirty = draft_val != saved_spec;
+                            let exceeds_rec = draft_val.cpus > limits.rec_cpus
+                                || draft_val.ram_mb > limits.rec_ram_mb;
+
+                            if exceeds_rec {
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(tr.vm_resources_over_warn)
+                                        .size(12.0)
+                                        .color(tokens.warning_fg),
+                                );
+                            }
+                            if is_running && is_dirty {
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(tr.vm_resources_running_hint)
+                                        .size(12.0)
+                                        .color(tokens.text_secondary),
+                                );
+                            }
+
+                            ui.add_space(6.0);
+                            ui.horizontal_wrapped(|ui| {
+                                let save_intent = if is_dirty && !is_running {
+                                    BtnIntent::Primary
+                                } else {
+                                    BtnIntent::Secondary
+                                };
+                                if ui
+                                    .add_enabled(
+                                        !busy && is_dirty,
+                                        styled_button(
+                                            tr.vm_save_resources_btn,
+                                            save_intent,
+                                            BTN_CARD_ACTION,
+                                            tokens,
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    self.start_cli_task(
+                                        "resources",
+                                        vec![
+                                            "resources".into(),
+                                            vm.slug.into(),
+                                            "--cpus".into(),
+                                            draft_val.cpus.to_string(),
+                                            "--ram".into(),
+                                            draft_val.ram_mb.to_string(),
+                                        ],
+                                        ctx,
+                                    );
+                                }
+
+                                if is_running {
+                                    let restart_intent = if is_dirty {
+                                        BtnIntent::Primary
+                                    } else {
+                                        BtnIntent::Secondary
+                                    };
+                                    if ui
+                                        .add_enabled(
+                                            !busy && is_dirty,
+                                            styled_button(
+                                                tr.vm_apply_restart_btn,
+                                                restart_intent,
+                                                BTN_SETTINGS_ACTION,
+                                                tokens,
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.start_cli_task(
+                                            "resources-restart",
+                                            vec![
+                                                "resources".into(),
+                                                vm.slug.into(),
+                                                "--cpus".into(),
+                                                draft_val.cpus.to_string(),
+                                                "--ram".into(),
+                                                draft_val.ram_mb.to_string(),
+                                                "--apply-restart".into(),
+                                            ],
+                                            ctx,
+                                        );
+                                    }
+                                }
+
+                                if ui
+                                    .add_enabled(
+                                        !busy,
+                                        styled_button(
+                                            tr.vm_reset_autotune_btn,
+                                            BtnIntent::Secondary,
+                                            BTN_CARD_ACTION,
+                                            tokens,
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    self.start_cli_task(
+                                        "resources-reset",
+                                        vec!["resources".into(), vm.slug.into(), "--reset".into()],
+                                        ctx,
+                                    );
+                                }
+                            });
+                        }
+                    });
+                });
             });
             // Left vertical status accent stripe on each VM card
             let stripe = Rect::from_min_size(
@@ -1490,6 +1711,80 @@ impl ForgeGuiApp {
                     .size(13.0)
                     .color(tokens.text_secondary),
             );
+            ui.add_space(8.0);
+
+            // Highlighted synced local workspace path + direct actions
+            egui::Frame::NONE
+                .fill(tokens.bg_subtle)
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::symmetric(10, 8))
+                .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(
+                        RichText::new(format!("📁 {}", tr.ide_workspace_title))
+                            .size(12.5)
+                            .color(tokens.text_strong)
+                            .strong(),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(self.project.path.display().to_string())
+                                .monospace()
+                                .size(12.5)
+                                .color(tokens.text_primary),
+                        );
+                        status_pill(
+                            ui,
+                            "⇄ /workspace",
+                            tokens.accent_fg,
+                            tinted_bg(tokens.accent_fg, 24),
+                        );
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(
+                                self.project.path.is_dir(),
+                                styled_button(
+                                    tr.ide_open_workspace_btn,
+                                    BtnIntent::Secondary,
+                                    BTN_CARD_ACTION,
+                                    tokens,
+                                ),
+                            )
+                            .clicked()
+                        {
+                            open_in_file_manager(&self.project.path);
+                        }
+                        if ui
+                            .add(styled_button(
+                                tr.ide_change_workspace_btn,
+                                BtnIntent::Secondary,
+                                BTN_CARD_ACTION,
+                                tokens,
+                            ))
+                            .clicked()
+                        {
+                            self.folder_picker = Some(FolderPickerState::open(
+                                PickerTarget::Project,
+                                &self.project.path,
+                            ));
+                        }
+                        if ui
+                            .add(styled_button(
+                                tr.ide_copy_path_btn,
+                                BtnIntent::Secondary,
+                                BTN_CARD_ACTION,
+                                tokens,
+                            ))
+                            .clicked()
+                        {
+                            ctx.copy_text(self.project.path.display().to_string());
+                        }
+                    });
+                });
             ui.add_space(8.0);
 
             let mut prefs_changed = false;

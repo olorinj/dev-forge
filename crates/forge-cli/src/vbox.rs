@@ -138,6 +138,56 @@ pub fn parse_default_machine_folder(stdout: &str) -> Option<PathBuf> {
     None
 }
 
+/// Maps a Vagrant machine slug (`forge-linux`, `forge-windows`, `forge-runner`)
+/// to its canonical VirtualBox VM name.
+pub fn vbox_name_for_slug(slug: &str) -> Option<&'static str> {
+    match slug {
+        "forge-linux" | "linux" => Some("FORGE-LINUX"),
+        "forge-windows" | "windows" => Some("FORGE-WINDOWS"),
+        "forge-runner" | "runner" => Some("FORGE-RUNNER"),
+        _ => None,
+    }
+}
+
+/// Checks whether a VirtualBox VM exists and whether it is currently running.
+pub fn vm_exists_and_running(vbox_name: &str) -> (bool, bool) {
+    let needle = format!("\"{}\"", vbox_name);
+    let exists = run_vbox_output(&["list", "vms"], 4)
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains(&needle))
+        .unwrap_or(false);
+    if !exists {
+        return (false, false);
+    }
+    let running = run_vbox_output(&["list", "runningvms"], 4)
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains(&needle))
+        .unwrap_or(false);
+    (true, running)
+}
+
+/// Applies CPU count and RAM (MB) directly to a stopped VirtualBox VM.
+pub fn modify_vm_resources(vbox_name: &str, cpus: usize, ram_mb: u64) -> anyhow::Result<()> {
+    let cpus_s = cpus.to_string();
+    let ram_s = ram_mb.to_string();
+    let output = run_vbox_output(
+        &["modifyvm", vbox_name, "--cpus", &cpus_s, "--memory", &ram_s],
+        10,
+    )
+    .map_err(|e| anyhow::anyhow!("Failed to execute VBoxManage modifyvm: {}", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!(
+            "VBoxManage modifyvm '{}' failed: {}",
+            vbox_name,
+            stderr.trim()
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

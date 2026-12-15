@@ -19,6 +19,9 @@ pub enum Commands {
     /// Detect host hardware resources and dimension optimal VM parameters
     Tune,
 
+    /// Inspect or modify vCPUs and RAM (MB) allocated to a specific VM (or reset to auto-tune)
+    Resources(ResourcesArgs),
+
     /// Show current status of forge virtual machines
     Status,
 
@@ -132,6 +135,29 @@ pub enum Commands {
         #[arg(value_enum)]
         shell: clap_complete::Shell,
     },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ResourcesArgs {
+    /// Target VM slug: forge-linux | forge-windows | forge-runner | all
+    #[arg(default_value = "forge-linux")]
+    pub machine: String,
+
+    /// Number of vCPUs to assign (minimum 1)
+    #[arg(long)]
+    pub cpus: Option<usize>,
+
+    /// RAM in MiB to assign (minimum 1024)
+    #[arg(long)]
+    pub ram: Option<u64>,
+
+    /// Restore auto-tune recommended values for the target VM (or all)
+    #[arg(long)]
+    pub reset: bool,
+
+    /// If the VM is currently running, halt it, apply VirtualBox changes, and boot it again
+    #[arg(long)]
+    pub apply_restart: bool,
 }
 
 #[derive(Args, Debug, Clone, Default)]
